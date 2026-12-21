@@ -1,0 +1,50 @@
+package app.veyra.player.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface PlaybackDao {
+    @Query("SELECT * FROM playback_records ORDER BY lastPlayedAt DESC")
+    fun observeAll(): Flow<List<PlaybackRecordEntity>>
+
+    @Query("SELECT * FROM playback_records WHERE lastPlayedAt > 0 ORDER BY lastPlayedAt DESC LIMIT 40")
+    fun observeRecent(): Flow<List<PlaybackRecordEntity>>
+
+    @Query("SELECT * FROM playback_records WHERE uri = :uri LIMIT 1")
+    suspend fun getByUri(uri: String): PlaybackRecordEntity?
+
+    @Upsert
+    suspend fun upsert(record: PlaybackRecordEntity)
+
+    @Query("UPDATE playback_records SET positionMs = 0, isCompleted = 0 WHERE uri = :uri")
+    suspend fun resetProgress(uri: String)
+
+    @Query("UPDATE playback_records SET isCompleted = :completed, positionMs = CASE WHEN :completed THEN durationMs ELSE 0 END WHERE uri = :uri")
+    suspend fun setCompleted(uri: String, completed: Boolean)
+
+    @Query("DELETE FROM playback_records WHERE uri = :uri")
+    suspend fun deleteByUri(uri: String)
+
+    @Query("DELETE FROM playback_records")
+    suspend fun clearAll()
+}
+
+@Dao
+interface NetworkStreamDao {
+    @Query("SELECT * FROM network_streams ORDER BY lastPlayedAt DESC, addedAt DESC")
+    fun observeAll(): Flow<List<NetworkStreamEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(stream: NetworkStreamEntity): Long
+
+    @Query("UPDATE network_streams SET lastPlayedAt = :timestamp WHERE id = :id")
+    suspend fun touchPlayed(id: Long, timestamp: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM network_streams WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}

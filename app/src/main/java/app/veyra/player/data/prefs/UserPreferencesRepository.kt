@@ -1,0 +1,142 @@
+package app.veyra.player.data.prefs
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import app.veyra.player.data.model.SortOrder
+import app.veyra.player.engine.DecoderMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.veyraDataStore: DataStore<Preferences> by preferencesDataStore(name = "veyra_prefs")
+
+data class UserPreferences(
+    val defaultDecoder: DecoderMode = DecoderMode.HW,
+    val autoDecoderFallback: Boolean = true,
+    val seekStepSeconds: Int = 10,
+    val doubleTapSeekEnabled: Boolean = true,
+    val defaultPlaybackSpeed: Float = 1.0f,
+    val allowVolumeBoost: Boolean = true,
+    val backgroundAudioEnabled: Boolean = true,
+    val autoResumeEnabled: Boolean = true,
+    val defaultSubtitleScale: Float = 1.0f,
+    val defaultSubtitlePosY: Int = 95,
+    val rememberBrightness: Boolean = true,
+    val lastBrightness: Float = -1f,
+    val sortOrder: SortOrder = SortOrder.DATE_DESC,
+    val gridView: Boolean = false,
+    val pureBlackOled: Boolean = true,
+    val lastLibraryScanMs: Long = 0L,
+)
+
+class UserPreferencesRepository(private val context: Context) {
+    private object Keys {
+        val DEFAULT_DECODER = stringPreferencesKey("default_decoder")
+        val AUTO_FALLBACK = booleanPreferencesKey("auto_fallback")
+        val SEEK_STEP = intPreferencesKey("seek_step_sec")
+        val DOUBLE_TAP_SEEK = booleanPreferencesKey("double_tap_seek")
+        val DEFAULT_SPEED = floatPreferencesKey("default_speed")
+        val ALLOW_BOOST = booleanPreferencesKey("allow_volume_boost")
+        val BG_AUDIO = booleanPreferencesKey("background_audio")
+        val AUTO_RESUME = booleanPreferencesKey("auto_resume")
+        val SUB_SCALE = floatPreferencesKey("sub_scale")
+        val SUB_POS_Y = intPreferencesKey("sub_pos_y")
+        val REMEMBER_BRIGHTNESS = booleanPreferencesKey("remember_brightness")
+        val LAST_BRIGHTNESS = floatPreferencesKey("last_brightness")
+        val SORT_ORDER = stringPreferencesKey("sort_order")
+        val GRID_VIEW = booleanPreferencesKey("grid_view")
+        val PURE_BLACK = booleanPreferencesKey("pure_black_oled")
+        val LAST_SCAN = stringPreferencesKey("last_scan_ms")
+    }
+
+    val preferences: Flow<UserPreferences> = context.veyraDataStore.data.map { p ->
+        UserPreferences(
+            defaultDecoder = p[Keys.DEFAULT_DECODER]?.let { runCatching { DecoderMode.valueOf(it) }.getOrNull() } ?: DecoderMode.HW,
+            autoDecoderFallback = p[Keys.AUTO_FALLBACK] ?: true,
+            seekStepSeconds = p[Keys.SEEK_STEP] ?: 10,
+            doubleTapSeekEnabled = p[Keys.DOUBLE_TAP_SEEK] ?: true,
+            defaultPlaybackSpeed = p[Keys.DEFAULT_SPEED] ?: 1.0f,
+            allowVolumeBoost = p[Keys.ALLOW_BOOST] ?: true,
+            backgroundAudioEnabled = p[Keys.BG_AUDIO] ?: true,
+            autoResumeEnabled = p[Keys.AUTO_RESUME] ?: true,
+            defaultSubtitleScale = p[Keys.SUB_SCALE] ?: 1.0f,
+            defaultSubtitlePosY = p[Keys.SUB_POS_Y] ?: 95,
+            rememberBrightness = p[Keys.REMEMBER_BRIGHTNESS] ?: true,
+            lastBrightness = p[Keys.LAST_BRIGHTNESS] ?: -1f,
+            sortOrder = p[Keys.SORT_ORDER]?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() } ?: SortOrder.DATE_DESC,
+            gridView = p[Keys.GRID_VIEW] ?: false,
+            pureBlackOled = p[Keys.PURE_BLACK] ?: true,
+            lastLibraryScanMs = p[Keys.LAST_SCAN]?.toLongOrNull() ?: 0L,
+        )
+    }
+
+    suspend fun setDefaultDecoder(mode: DecoderMode) {
+        context.veyraDataStore.edit { it[Keys.DEFAULT_DECODER] = mode.name }
+    }
+
+    suspend fun setAutoDecoderFallback(enabled: Boolean) {
+        context.veyraDataStore.edit { it[Keys.AUTO_FALLBACK] = enabled }
+    }
+
+    suspend fun setSeekStepSeconds(seconds: Int) {
+        context.veyraDataStore.edit { it[Keys.SEEK_STEP] = seconds.coerceIn(5, 60) }
+    }
+
+    suspend fun setDoubleTapSeekEnabled(enabled: Boolean) {
+        context.veyraDataStore.edit { it[Keys.DOUBLE_TAP_SEEK] = enabled }
+    }
+
+    suspend fun setDefaultPlaybackSpeed(speed: Float) {
+        context.veyraDataStore.edit { it[Keys.DEFAULT_SPEED] = speed.coerceIn(0.25f, 4.0f) }
+    }
+
+    suspend fun setAllowVolumeBoost(enabled: Boolean) {
+        context.veyraDataStore.edit { it[Keys.ALLOW_BOOST] = enabled }
+    }
+
+    suspend fun setBackgroundAudioEnabled(enabled: Boolean) {
+        context.veyraDataStore.edit { it[Keys.BG_AUDIO] = enabled }
+    }
+
+    suspend fun setAutoResumeEnabled(enabled: Boolean) {
+        context.veyraDataStore.edit { it[Keys.AUTO_RESUME] = enabled }
+    }
+
+    suspend fun setDefaultSubtitleScale(scale: Float) {
+        context.veyraDataStore.edit { it[Keys.SUB_SCALE] = scale.coerceIn(0.4f, 3.0f) }
+    }
+
+    suspend fun setDefaultSubtitlePosY(posY: Int) {
+        context.veyraDataStore.edit { it[Keys.SUB_POS_Y] = posY.coerceIn(10, 100) }
+    }
+
+    suspend fun setRememberBrightness(enabled: Boolean) {
+        context.veyraDataStore.edit { it[Keys.REMEMBER_BRIGHTNESS] = enabled }
+    }
+
+    suspend fun setLastBrightness(brightness: Float) {
+        context.veyraDataStore.edit { it[Keys.LAST_BRIGHTNESS] = brightness }
+    }
+
+    suspend fun setSortOrder(order: SortOrder) {
+        context.veyraDataStore.edit { it[Keys.SORT_ORDER] = order.name }
+    }
+
+    suspend fun setGridView(grid: Boolean) {
+        context.veyraDataStore.edit { it[Keys.GRID_VIEW] = grid }
+    }
+
+    suspend fun setPureBlackOled(enabled: Boolean) {
+        context.veyraDataStore.edit { it[Keys.PURE_BLACK] = enabled }
+    }
+
+    suspend fun setLastLibraryScanMs(timeMs: Long) {
+        context.veyraDataStore.edit { it[Keys.LAST_SCAN] = timeMs.toString() }
+    }
+}
