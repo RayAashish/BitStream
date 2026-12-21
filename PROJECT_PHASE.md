@@ -7,7 +7,7 @@
 - **Phase 2: Native Playback Engine & Decoder Pipeline** — Completed
 - **Phase 3: Fluid MX-Style UI, Gestures & Library** — Completed
 - **Phase 4: Performance Verification & Signed Release Build** — Completed
-- **Phase 5: GitHub Repo Creation, Code Push & Release Publishing** — In Progress
+- **Phase 5: GitHub Repo Creation, Code Push & Release Publishing** — Completed
 
 ## 2. File Map & Key Entry Points
 - Build / Config / Branding:
@@ -58,4 +58,4 @@
   - `Veyra-v1.0.0-armeabi-v7a.apk`: `26,282,979` bytes (25.1 MB)
 - **Repository**: https://github.com/RayAashish/veyra
 - **Direct Download**: https://github.com/RayAashish/veyra/releases/download/v1.0.0/Veyra-v1.0.0-arm64-v8a.apk
-- **Commit**: pending push
+- **Commit**: `6efbf0a` (tag `v1.0.0`)
