@@ -5,7 +5,7 @@
 ## 1. Current Status & Active Milestone
 - **v1.0.0** — Completed (`6efbf0a`)
 - **v1.1.0** — Completed (`47855c2`)
-- **v1.2.0** (Audio isolation, full-player audio tap, YouTube HLS-first + Piped fallback, inverted white logo, hidden aspect bar + portrait lift, muted/BG crossed icons, MX orientation modes, File Manager + Recycle Bin, Recently Played 10, VLC auto audio language, Live Radio tab) — Built & Verified, Publishing Release
+- **v1.2.0** (Audio isolation, full-player audio tap, YouTube HLS-first + Piped fallback, inverted white logo, hidden aspect bar + portrait lift, muted/BG crossed icons, MX orientation modes, File Manager + Recycle Bin, Recently Played 10, VLC auto audio language, Live Radio tab) — Completed & Released
 
 ## 2. File Map & Key Entry Points
 - Build / Config / Branding:
@@ -49,4 +49,4 @@
   - `BitStream-v1.2.0-armeabi-v7a.apk`: `27,774,762` bytes (26.5 MB)
 - **Repository**: https://github.com/RayAashish/BitStream
 - **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.2.0/BitStream-v1.2.0-arm64-v8a.apk
-- **Release Commit**: pending push
+- **Release Commit**: `96ad8e8` (tag `v1.2.0`)
