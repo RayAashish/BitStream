@@ -4,7 +4,7 @@
 
 ## 1. Current Status & Active Milestone
 - **v1.0.0 (Veyra Initial Release)** — Completed (`6efbf0a`)
-- **v1.1.0 (BitStream Rebrand, OLED White UI, Audio, YouTube Extractor, IPTV Channels, Hidden Scanner, Back-Gesture Fix)** — Built & Verified, Publishing Release
+- **v1.1.0 (BitStream Rebrand, OLED White UI, Audio, YouTube Extractor, IPTV Channels, Hidden Scanner, Back-Gesture Fix)** — Completed & Released
 
 ## 2. File Map & Key Entry Points
 - Build / Config / Branding:
@@ -50,4 +50,4 @@
   - `BitStream-v1.1.0-armeabi-v7a.apk`: `27,725,406` bytes (26.4 MB)
 - **Repository**: https://github.com/RayAashish/BitStream
 - **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.1.0/BitStream-v1.1.0-arm64-v8a.apk
-- **Release Commit**: pending push
+- **Release Commit**: `47855c2` (tag `v1.1.0`)
