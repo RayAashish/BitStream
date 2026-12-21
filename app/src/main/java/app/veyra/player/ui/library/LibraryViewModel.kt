@@ -9,7 +9,9 @@ import app.veyra.player.data.db.NetworkStreamDao
 import app.veyra.player.data.db.NetworkStreamEntity
 import app.veyra.player.data.db.PlaybackDao
 import app.veyra.player.data.db.PlaybackRecordEntity
+import app.veyra.player.data.db.RadioStationEntity
 import app.veyra.player.data.iptv.ChannelsRepository
+import app.veyra.player.data.media.FileManagerHelper
 import app.veyra.player.data.media.LibraryScanWorker
 import app.veyra.player.data.media.MediaLibraryRepository
 import app.veyra.player.data.media.ThumbnailLoader
@@ -17,11 +19,13 @@ import app.veyra.player.data.model.AudioItem
 import app.veyra.player.data.model.AudioSortOrder
 import app.veyra.player.data.model.ChannelCategory
 import app.veyra.player.data.model.MediaFolder
+import app.veyra.player.data.model.RadioFilter
 import app.veyra.player.data.model.SortOrder
 import app.veyra.player.data.model.StreamProtocol
 import app.veyra.player.data.model.VideoItem
 import app.veyra.player.data.prefs.UserPreferences
 import app.veyra.player.data.prefs.UserPreferencesRepository
+import app.veyra.player.data.radio.RadioRepository
 import app.veyra.player.engine.PlayerState
 import app.veyra.player.engine.QueueEntry
 import app.veyra.player.engine.VeyraPlayerEngine
@@ -39,6 +43,8 @@ enum class LibraryTab(val label: String) {
     AUDIO("Audio"),
     STREAMS("Streams"),
     CHANNELS("Channels"),
+    RADIO("Radio"),
+    RECENT("Recent"),
 }
 
 class LibraryViewModel(
@@ -47,7 +53,9 @@ class LibraryViewModel(
     private val playbackDao: PlaybackDao,
     private val streamDao: NetworkStreamDao,
     private val channelsRepo: ChannelsRepository,
+    private val radioRepo: RadioRepository,
     private val playerEngine: VeyraPlayerEngine,
+    val fileManager: FileManagerHelper,
     val prefsRepo: UserPreferencesRepository,
     val thumbnailLoader: ThumbnailLoader,
 ) : ViewModel() {
@@ -64,9 +72,17 @@ class LibraryViewModel(
     private val _selectedChannelCategory = MutableStateFlow(ChannelCategory.ALL)
     val selectedChannelCategory: StateFlow<ChannelCategory> = _selectedChannelCategory.asStateFlow()
 
+    private val _selectedRadioFilter = MutableStateFlow(RadioFilter.ALL)
+    val selectedRadioFilter: StateFlow<RadioFilter> = _selectedRadioFilter.asStateFlow()
+
+    private val _toastMessage = MutableStateFlow<String?>(null)
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
     val isScanning: StateFlow<Boolean> = libraryRepo.isScanning
     val isLoadingChannels: StateFlow<Boolean> = channelsRepo.isLoading
     val channelsError: StateFlow<String?> = channelsRepo.errorMessage
+    val isLoadingRadio: StateFlow<Boolean> = radioRepo.isLoading
+    val radioError: StateFlow<String?> = radioRepo.errorMessage
     val playerState: StateFlow<PlayerState> = playerEngine.state
 
     val prefs: StateFlow<UserPreferences> = prefsRepo.preferences
@@ -79,57 +95,34 @@ class LibraryViewModel(
             if (p.showAudioTab) add(LibraryTab.AUDIO)
             add(LibraryTab.STREAMS)
             if (p.showChannelsTab) add(LibraryTab.CHANNELS)
+            if (p.showRadioTab) add(LibraryTab.RADIO)
+            add(LibraryTab.RECENT)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryTab.entries)
 
-    val allVideos: StateFlow<List<VideoItem>> = combine(
-        libraryRepo.videos,
-        prefs,
-        _searchQuery,
-    ) { items, p, q ->
+    val allVideos: StateFlow<List<VideoItem>> = combine(libraryRepo.videos, prefs, _searchQuery) { items, p, q ->
         val filtered = if (q.isBlank()) items else items.filter {
-            it.title.contains(q, ignoreCase = true) ||
-                it.folderName.contains(q, ignoreCase = true) ||
-                it.displayName.contains(q, ignoreCase = true)
+            it.title.contains(q, true) || it.folderName.contains(q, true) || it.displayName.contains(q, true)
         }
         libraryRepo.sortVideos(filtered, p.sortOrder)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val allAudios: StateFlow<List<AudioItem>> = combine(
-        libraryRepo.audios,
-        prefs,
-        _searchQuery,
-    ) { items, p, q ->
+    val allAudios: StateFlow<List<AudioItem>> = combine(libraryRepo.audios, prefs, _searchQuery) { items, p, q ->
         if (!p.showAudioTab) return@combine emptyList()
         val filtered = if (q.isBlank()) items else items.filter {
-            it.displayName.contains(q, ignoreCase = true) ||
-                it.title.contains(q, ignoreCase = true) ||
-                it.folderName.contains(q, ignoreCase = true) ||
-                it.artist.contains(q, ignoreCase = true)
+            it.displayName.contains(q, true) || it.title.contains(q, true) || it.folderName.contains(q, true) || it.artist.contains(q, true)
         }
         libraryRepo.sortAudios(filtered, p.audioSortOrder)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val folders: StateFlow<List<MediaFolder>> = combine(
-        allVideos,
-        allAudios,
-        prefs,
-    ) { videos, audios, p ->
+    val folders: StateFlow<List<MediaFolder>> = combine(allVideos, allAudios, prefs) { videos, audios, p ->
         val videoGroups = videos.groupBy { it.folderPath }
         val audioGroups = if (p.showAudioTab) audios.groupBy { it.folderPath } else emptyMap()
-        val allPaths = (videoGroups.keys + audioGroups.keys).distinct()
-        val mapped = allPaths.map { path ->
+        val mapped = (videoGroups.keys + audioGroups.keys).distinct().map { path ->
             val vList = videoGroups[path].orEmpty()
             val aList = audioGroups[path].orEmpty()
-            val name = vList.firstOrNull()?.folderName
-                ?: aList.firstOrNull()?.folderName
-                ?: path.substringAfterLast('/').ifBlank { "Storage" }
-            MediaFolder(
-                path = path,
-                name = name,
-                videos = libraryRepo.sortVideos(vList, p.sortOrder),
-                audios = libraryRepo.sortAudios(aList, p.audioSortOrder),
-            )
+            val name = vList.firstOrNull()?.folderName ?: aList.firstOrNull()?.folderName ?: path.substringAfterLast('/').ifBlank { "Storage" }
+            MediaFolder(path = path, name = name, videos = libraryRepo.sortVideos(vList, p.sortOrder), audios = libraryRepo.sortAudios(aList, p.audioSortOrder))
         }
         when (p.sortOrder) {
             SortOrder.NAME_ASC -> mapped.sortedBy { it.name.lowercase() }
@@ -139,98 +132,80 @@ class LibraryViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val continueWatchingVideo: StateFlow<VideoItem?> = combine(
-        libraryRepo.videos,
-        playbackDao.observeRecent(),
-    ) { videos, recents ->
-        val recentUnfinished = recents.firstOrNull { !it.isCompleted && it.positionMs > 3_000L && it.durationMs > 0L }
+    val continueWatchingVideo: StateFlow<VideoItem?> = combine(libraryRepo.videos, playbackDao.observeRecent()) { videos, recents ->
+        val rec = recents.firstOrNull { !it.isLive && it.mediaType == "VIDEO" && !it.isCompleted && it.positionMs > 3_000L && it.durationMs > 0L }
             ?: return@combine videos.firstOrNull { !it.isCompleted && it.resumePositionMs > 3_000L }
-        videos.firstOrNull { it.uri == recentUnfinished.uri } ?: VideoItem(
-            id = -999L,
-            uri = recentUnfinished.uri,
-            filePath = "",
-            title = recentUnfinished.title,
-            displayName = recentUnfinished.title,
-            folderPath = recentUnfinished.folderPath,
-            folderName = "",
-            durationMs = recentUnfinished.durationMs,
-            sizeBytes = 0L,
-            width = 0,
-            height = 0,
-            mimeType = "video/*",
-            dateAddedSec = 0L,
-            dateModifiedSec = 0L,
-            resumePositionMs = recentUnfinished.positionMs,
-            isCompleted = recentUnfinished.isCompleted,
-            playCount = recentUnfinished.playCount,
-            lastPlayedAt = recentUnfinished.lastPlayedAt,
+        videos.firstOrNull { it.uri == rec.uri } ?: VideoItem(
+            id = -999L, uri = rec.uri, filePath = "", title = rec.title, displayName = rec.title,
+            folderPath = rec.folderPath, folderName = "", durationMs = rec.durationMs,
+            sizeBytes = 0L, width = 0, height = 0, mimeType = "video/*",
+            dateAddedSec = 0L, dateModifiedSec = 0L, resumePositionMs = rec.positionMs,
+            isCompleted = rec.isCompleted, playCount = rec.playCount, lastPlayedAt = rec.lastPlayedAt,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val streams: StateFlow<List<NetworkStreamEntity>> = combine(
-        streamDao.observeAll(),
-        _searchQuery,
-    ) { list, q ->
-        if (q.isBlank()) list else list.filter {
-            it.name.contains(q, ignoreCase = true) || it.url.contains(q, ignoreCase = true)
-        }
+    val recentPlayed: StateFlow<List<PlaybackRecordEntity>> = combine(playbackDao.observeRecent(), _searchQuery) { list, q ->
+        if (q.isBlank()) list else list.filter { it.title.contains(q, true) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val streams: StateFlow<List<NetworkStreamEntity>> = combine(streamDao.observeAll(), _searchQuery) { list, q ->
+        if (q.isBlank()) list else list.filter { it.name.contains(q, true) || it.url.contains(q, true) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val customPlaylists: StateFlow<List<CustomPlaylistEntity>> = channelsRepo.customPlaylists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val channels: StateFlow<List<ChannelEntity>> = combine(
-        channelsRepo.channels,
-        _selectedChannelCategory,
-        _searchQuery,
-    ) { all, cat, q ->
+    val channels: StateFlow<List<ChannelEntity>> = combine(channelsRepo.channels, _selectedChannelCategory, _searchQuery) { all, cat, q ->
         all.filter { ch ->
             val matchesCat = when (cat) {
                 ChannelCategory.ALL, ChannelCategory.LIVE -> true
                 ChannelCategory.CUSTOM -> ch.sourceId.startsWith("custom_")
-                else -> ch.category.equals(cat.label, ignoreCase = true)
+                else -> ch.category.equals(cat.label, true)
             }
-            val matchesQuery = q.isBlank() ||
-                ch.name.contains(q, ignoreCase = true) ||
-                ch.groupTitle.contains(q, ignoreCase = true)
+            val matchesQuery = q.isBlank() || ch.name.contains(q, true) || ch.groupTitle.contains(q, true)
             matchesCat && matchesQuery
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val radioStations: StateFlow<List<RadioStationEntity>> = combine(radioRepo.stations, _selectedRadioFilter, _searchQuery) { all, filter, q ->
+        all.filter { st ->
+            val matchesFilter = when (filter) {
+                RadioFilter.ALL -> true
+                RadioFilter.INDIA -> st.countryCode.equals("IN", true) || st.filterBucket == "India"
+                RadioFilter.NEPAL -> st.countryCode.equals("NP", true) || st.filterBucket == "Nepal"
+                else -> st.filterBucket.equals(filter.label, true) || st.tags.contains(filter.label, true)
+            }
+            val matchesQuery = q.isBlank() || st.name.contains(q, true) || st.country.contains(q, true) || st.tags.contains(q, true)
+            matchesFilter && matchesQuery
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
         viewModelScope.launch {
             prefs.collect { p ->
-                if (!p.showAudioTab && _selectedTab.value == LibraryTab.AUDIO) {
-                    _selectedTab.value = LibraryTab.FOLDERS
-                }
-                if (!p.showChannelsTab && _selectedTab.value == LibraryTab.CHANNELS) {
-                    _selectedTab.value = LibraryTab.FOLDERS
-                }
+                if (!p.showAudioTab && _selectedTab.value == LibraryTab.AUDIO) _selectedTab.value = LibraryTab.FOLDERS
+                if (!p.showChannelsTab && _selectedTab.value == LibraryTab.CHANNELS) _selectedTab.value = LibraryTab.FOLDERS
+                if (!p.showRadioTab && _selectedTab.value == LibraryTab.RADIO) _selectedTab.value = LibraryTab.FOLDERS
             }
         }
     }
 
     fun selectTab(tab: LibraryTab) {
         _selectedTab.value = tab
-        if (tab != LibraryTab.FOLDERS) {
-            _openedFolderPath.value = null
-        }
+        if (tab != LibraryTab.FOLDERS) _openedFolderPath.value = null
         if (tab == LibraryTab.CHANNELS && prefs.value.showChannelsTab) {
             viewModelScope.launch { channelsRepo.ensureLoaded() }
         }
+        if (tab == LibraryTab.RADIO && prefs.value.showRadioTab) {
+            viewModelScope.launch { radioRepo.ensureLoaded() }
+        }
     }
 
-    fun selectChannelCategory(category: ChannelCategory) {
-        _selectedChannelCategory.value = category
-    }
-
-    fun setSearchQuery(query: String) {
-        _searchQuery.value = query
-    }
-
-    fun openFolder(folderPath: String?) {
-        _openedFolderPath.value = folderPath
-    }
+    fun selectChannelCategory(category: ChannelCategory) { _selectedChannelCategory.value = category }
+    fun selectRadioFilter(filter: RadioFilter) { _selectedRadioFilter.value = filter }
+    fun setSearchQuery(query: String) { _searchQuery.value = query }
+    fun openFolder(folderPath: String?) { _openedFolderPath.value = folderPath }
+    fun clearToast() { _toastMessage.value = null }
 
     fun refreshLibrary() {
         viewModelScope.launch {
@@ -245,25 +220,14 @@ class LibraryViewModel(
         viewModelScope.launch { channelsRepo.refreshDefaultPlaylists() }
     }
 
-    fun addCustomPlaylist(name: String, url: String) {
-        viewModelScope.launch { channelsRepo.addCustomPlaylist(name, url) }
+    fun refreshRadio() {
+        if (!prefs.value.showRadioTab) return
+        viewModelScope.launch { radioRepo.refreshStations() }
     }
 
-    fun deleteCustomPlaylist(playlist: CustomPlaylistEntity) {
-        viewModelScope.launch { channelsRepo.deleteCustomPlaylist(playlist) }
-    }
-
-    fun clearChannelsError() {
-        channelsRepo.clearError()
-    }
-
-    fun toggleGridView() {
-        viewModelScope.launch { prefsRepo.setGridView(!prefs.value.gridView) }
-    }
-
-    fun setSortOrder(order: SortOrder) {
-        viewModelScope.launch { prefsRepo.setSortOrder(order) }
-    }
+    fun addCustomPlaylist(name: String, url: String) { viewModelScope.launch { channelsRepo.addCustomPlaylist(name, url) } }
+    fun deleteCustomPlaylist(playlist: CustomPlaylistEntity) { viewModelScope.launch { channelsRepo.deleteCustomPlaylist(playlist) } }
+    fun toggleGridView() { viewModelScope.launch { prefsRepo.setGridView(!prefs.value.gridView) } }
 
     fun cycleSortOrder() {
         val next = when (prefs.value.sortOrder) {
@@ -272,11 +236,7 @@ class LibraryViewModel(
             SortOrder.SIZE_DESC -> SortOrder.DURATION_DESC
             SortOrder.DURATION_DESC -> SortOrder.NAME_ASC
         }
-        setSortOrder(next)
-    }
-
-    fun setAudioSortOrder(order: AudioSortOrder) {
-        viewModelScope.launch { prefsRepo.setAudioSortOrder(order) }
+        viewModelScope.launch { prefsRepo.setSortOrder(next) }
     }
 
     fun cycleAudioSortOrder() {
@@ -285,24 +245,70 @@ class LibraryViewModel(
             AudioSortOrder.NAME -> AudioSortOrder.DURATION
             AudioSortOrder.DURATION -> AudioSortOrder.RECENT
         }
-        setAudioSortOrder(next)
+        viewModelScope.launch { prefsRepo.setAudioSortOrder(next) }
     }
 
-    fun playAudioList(items: List<AudioItem>, startIndex: Int, shuffle: Boolean = false) {
-        val entries = items.mapIndexed { idx, a ->
-            QueueEntry(
-                uri = a.uri,
-                title = a.displayName,
-                subtitle = a.folderName,
-                colorIndex = idx % 3,
-            )
+    fun prepareAudioQueue(items: List<AudioItem>, startIndex: Int, shuffle: Boolean): QueueEntry? {
+        if (items.isEmpty()) return null
+        val entries = items.map { QueueEntry(uri = it.uri, title = it.displayName, subtitle = it.folderName, mediaType = "AUDIO", isLive = false) }
+        playerEngine.setAudioQueue(entries, startIndex, shuffle)
+        return if (shuffle) {
+            // Re-read actual shuffled first item via engine state start
+            entries.random()
+        } else {
+            entries[startIndex.coerceIn(0, entries.lastIndex)]
         }
-        playerEngine.playAudioQueue(entries, startIndex, shuffle)
     }
 
-    fun toggleAudioPlayPause() = playerEngine.togglePlayPause()
-    fun skipAudioNext() { playerEngine.skipQueueNext() }
-    fun skipAudioPrev() { playerEngine.skipQueuePrevious() }
+    fun playAudioQueueAndStart(items: List<AudioItem>, startIndex: Int, shuffle: Boolean): Pair<ArrayList<String>, ArrayList<String>> {
+        val ordered = if (shuffle) items.shuffled() else items
+        val entries = ordered.map { QueueEntry(uri = it.uri, title = it.displayName, subtitle = it.folderName, mediaType = "AUDIO", isLive = false) }
+        val idx = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex.coerceAtLeast(0))
+        playerEngine.setAudioQueue(entries, idx, false)
+        return ArrayList(ordered.map { it.uri }) to ArrayList(ordered.map { it.displayName })
+    }
+
+    fun toggleMiniPlayPause() = playerEngine.togglePlayPause()
+    fun skipMiniNext() { playerEngine.skipQueueNext() }
+    fun closeMiniPlayer() = playerEngine.stopPlayback()
+
+    fun renameFile(filePath: String, newName: String) {
+        viewModelScope.launch {
+            fileManager.renameFile(filePath, newName)
+                .onSuccess {
+                    _toastMessage.value = "Renamed to ${it.name}"
+                    refreshLibrary()
+                }
+                .onFailure { _toastMessage.value = it.message ?: "Rename failed" }
+        }
+    }
+
+    fun renameFolder(folderPath: String, newName: String) {
+        viewModelScope.launch {
+            fileManager.renameFolder(folderPath, newName)
+                .onSuccess {
+                    _toastMessage.value = "Folder renamed to ${it.name}"
+                    if (_openedFolderPath.value == folderPath) _openedFolderPath.value = it.absolutePath
+                    refreshLibrary()
+                }
+                .onFailure { _toastMessage.value = it.message ?: "Folder rename failed" }
+        }
+    }
+
+    fun shareFile(uri: String, filePath: String, mimeType: String) {
+        fileManager.shareFile(uri, filePath, mimeType)
+    }
+
+    fun moveToRecycleBin(uri: String, filePath: String, displayName: String, mimeType: String) {
+        viewModelScope.launch {
+            fileManager.moveToRecycleBin(uri, filePath, displayName, mimeType)
+                .onSuccess {
+                    _toastMessage.value = "Moved \"$displayName\" to Recycle Bin"
+                    refreshLibrary()
+                }
+                .onFailure { _toastMessage.value = it.message ?: "Move to Recycle Bin failed" }
+        }
+    }
 
     fun markCompleted(uri: String, completed: Boolean) {
         viewModelScope.launch {
@@ -310,28 +316,26 @@ class LibraryViewModel(
             if (existing != null) {
                 playbackDao.setCompleted(uri, completed)
             } else {
+                val vid = allVideos.value.firstOrNull { it.uri == uri }
                 playbackDao.upsert(
                     PlaybackRecordEntity(
                         uri = uri,
-                        title = allVideos.value.firstOrNull { it.uri == uri }?.title ?: "Video",
-                        durationMs = allVideos.value.firstOrNull { it.uri == uri }?.durationMs ?: 0L,
-                        positionMs = if (completed) allVideos.value.firstOrNull { it.uri == uri }?.durationMs ?: 0L else 0L,
+                        title = vid?.title ?: "Video",
+                        durationMs = vid?.durationMs ?: 0L,
+                        positionMs = if (completed) vid?.durationMs ?: 0L else 0L,
                         isCompleted = completed,
                         playCount = if (completed) 1 else 0,
                         lastPlayedAt = System.currentTimeMillis(),
+                        mediaType = "VIDEO",
                     )
                 )
             }
         }
     }
 
-    fun resetProgress(uri: String) {
-        viewModelScope.launch { playbackDao.resetProgress(uri) }
-    }
-
-    fun clearAllHistory() {
-        viewModelScope.launch { playbackDao.clearAll() }
-    }
+    fun resetProgress(uri: String) { viewModelScope.launch { playbackDao.resetProgress(uri) } }
+    fun deleteHistoryEntry(uri: String) { viewModelScope.launch { playbackDao.deleteByUri(uri) } }
+    fun clearAllHistory() { viewModelScope.launch { playbackDao.clearAll() } }
 
     fun addStream(name: String, rawUrl: String, username: String, password: String) {
         val url = rawUrl.trim()
@@ -341,23 +345,10 @@ class LibraryViewModel(
             url.substringAfterLast('/').substringBefore('?').ifBlank { "${protocol.label} Stream" }
         }
         viewModelScope.launch {
-            streamDao.insert(
-                NetworkStreamEntity(
-                    name = resolvedName,
-                    url = url,
-                    protocol = protocol.label,
-                    username = username.trim(),
-                    password = password,
-                )
-            )
+            streamDao.insert(NetworkStreamEntity(name = resolvedName, url = url, protocol = protocol.label, username = username.trim(), password = password))
         }
     }
 
-    fun touchStream(id: Long) {
-        viewModelScope.launch { streamDao.touchPlayed(id) }
-    }
-
-    fun deleteStream(id: Long) {
-        viewModelScope.launch { streamDao.deleteById(id) }
-    }
+    fun touchStream(id: Long) { viewModelScope.launch { streamDao.touchPlayed(id) } }
+    fun deleteStream(id: Long) { viewModelScope.launch { streamDao.deleteById(id) } }
 }

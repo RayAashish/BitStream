@@ -70,7 +70,8 @@ data class QueueEntry(
     val uri: String,
     val title: String,
     val subtitle: String = "",
-    val colorIndex: Int = 0,
+    val mediaType: String = "AUDIO",
+    val isLive: Boolean = false,
 )
 
 data class PlayerState(
@@ -85,11 +86,14 @@ data class PlayerState(
     val hasMedia: Boolean = false,
     val isAudioMode: Boolean = false,
     val isLiveStream: Boolean = false,
+    val isMuted: Boolean = false,
+    val mediaType: String = "VIDEO",
     val errorMessage: String? = null,
     val statusBanner: String? = null,
     val mediaUri: String = "",
     val mediaTitle: String = "",
     val mediaSubtitle: String = "",
+    val artworkUrl: String? = null,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val bufferedMs: Long = 0L,

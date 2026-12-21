@@ -27,6 +27,9 @@ data class PlaybackRecordEntity(
     val panX: Float = 0f,
     val panY: Float = 0f,
     val isCompleted: Boolean = false,
+    val mediaType: String = "VIDEO",
+    val subtitle: String = "",
+    val isLive: Boolean = false,
 )
 
 @Entity(tableName = "network_streams")
@@ -59,4 +62,29 @@ data class CustomPlaylistEntity(
     val url: String,
     val channelCount: Int = 0,
     val addedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "radio_stations")
+data class RadioStationEntity(
+    @PrimaryKey val uuid: String,
+    val name: String,
+    val streamUrl: String,
+    val favicon: String = "",
+    val country: String = "",
+    val countryCode: String = "",
+    val tags: String = "",
+    val filterBucket: String = "All",
+    val votes: Int = 0,
+    val fetchedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "recycle_bin")
+data class RecycleBinEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val originalPath: String,
+    val trashPath: String,
+    val displayName: String,
+    val mimeType: String = "*/*",
+    val sizeBytes: Long = 0L,
+    val deletedAt: Long = System.currentTimeMillis(),
 )

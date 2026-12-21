@@ -96,6 +96,22 @@ enum class AudioSortOrder(val label: String) {
     DURATION("Duration"),
 }
 
+enum class ScreenOrientationMode(val label: String, val subtitle: String) {
+    AUTO_ROTATION("Auto rotation", "Follows device rotation sensor"),
+    VIDEO_ORIENTATION("Video orientation", "Matches portrait or landscape video"),
+    PORTRAIT("Portrait", "Locked vertical"),
+    LANDSCAPE("Landscape", "Locked horizontal"),
+    REVERSE_PORTRAIT("Reverse portrait", "Upside-down vertical"),
+    REVERSE_LANDSCAPE("Reverse landscape", "Flipped horizontal"),
+    SYSTEM_DEFAULT("System default", "Uses Android system setting"),
+    ;
+
+    companion object {
+        fun fromStored(value: String?): ScreenOrientationMode =
+            entries.firstOrNull { it.name == value } ?: AUTO_ROTATION
+    }
+}
+
 enum class StreamProtocol(val label: String) {
     YOUTUBE("YouTube"),
     HTTP("HTTP"),
@@ -131,4 +147,22 @@ enum class ChannelCategory(val label: String, val playlistUrl: String?) {
     ENTERTAINMENT("Entertainment", "https://iptv-org.github.io/iptv/categories/entertainment.m3u"),
     LIVE("Live", null),
     CUSTOM("Custom", null),
+}
+
+enum class RadioFilter(val label: String) {
+    ALL("All"),
+    INDIA("India"),
+    NEPAL("Nepal"),
+    NEWS("News"),
+    MUSIC("Music"),
+    LOFI("Lo-fi"),
+    SPORTS("Sports"),
+}
+
+enum class MediaItemType(val label: String) {
+    VIDEO("VIDEO"),
+    AUDIO("AUDIO"),
+    TV("TV"),
+    RADIO("RADIO"),
+    STREAM("STREAM"),
 }

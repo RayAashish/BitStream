@@ -21,10 +21,10 @@
 -dontwarn javax.servlet.**
 -dontwarn java.beans.**
 
-# NewPipeExtractor + Rhino JS engine + Protobuf + jsoup
+# NewPipeExtractor + Rhino JS engine + Protobuf + jsoup + nanojson
 -keep class org.schabi.newpipe.** { *; }
--keep class org.mozilla.javascript.** { *; }
--keep class org.mozilla.classfile.** { *; }
+-keep class org.mozilla.** { *; }
+-keep class javax.script.** { *; }
 -keep class com.grack.nanojson.** { *; }
 -keep class org.jsoup.** { *; }
 -keep class com.google.protobuf.** { *; }
@@ -33,6 +33,7 @@
 -dontwarn javax.annotation.**
 -dontwarn javax.script.**
 -dontwarn java.lang.management.**
+-dontwarn org.w3c.dom.**
 
 # OkHttp & Coil
 -dontwarn okhttp3.**

@@ -22,6 +22,7 @@ import app.veyra.player.ui.library.LibraryViewModel
 import app.veyra.player.ui.player.PlayerActivity
 import app.veyra.player.ui.settings.SettingsActivity
 import app.veyra.player.ui.theme.VeyraTheme
+import app.veyra.player.ui.trash.RecycleBinActivity
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class MainActivity : ComponentActivity() {
@@ -42,9 +43,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             val title = runCatching {
                 contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst()) c.getString(0) else null
@@ -62,9 +61,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         hasStoragePermission = checkStoragePermission()
-        if (hasStoragePermission) {
-            libraryViewModel.refreshLibrary()
-        }
+        if (hasStoragePermission) libraryViewModel.refreshLibrary()
 
         setContent {
             val prefs by libraryViewModel.prefs.collectAsState()
@@ -75,27 +72,24 @@ class MainActivity : ComponentActivity() {
                     onRequestPermission = ::requestMediaPermissions,
                     onOpenFilePicker = { openFileLauncher.launch(arrayOf("video/*", "audio/*", "application/octet-stream")) },
                     onOpenSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
-                    onPlayVideo = { uri, title, folderPath, fromStart, playlist ->
+                    onOpenRecycleBin = { startActivity(Intent(this, RecycleBinActivity::class.java)) },
+                    onLaunchPlayer = { uri, title, subtitle, artworkUrl, folderPath, mediaType, isAudioOnly, isLive, forceFromStart, smbUser, smbPass, plUris, plTitles ->
                         startActivity(
                             PlayerActivity.createIntent(
                                 context = this,
                                 uri = uri,
                                 title = title,
+                                subtitle = subtitle,
+                                artworkUrl = artworkUrl,
                                 folderPath = folderPath,
-                                forceFromStart = fromStart,
-                                playlist = playlist,
-                            )
-                        )
-                    },
-                    onPlayStream = { url, title, user, pass, isLive ->
-                        startActivity(
-                            PlayerActivity.createIntent(
-                                context = this,
-                                uri = url,
-                                title = title,
+                                mediaType = mediaType,
+                                isAudioOnly = isAudioOnly,
                                 isLive = isLive,
-                                smbUser = user,
-                                smbPass = pass,
+                                forceFromStart = forceFromStart,
+                                smbUser = smbUser,
+                                smbPass = smbPass,
+                                playlistUris = plUris,
+                                playlistTitles = plTitles,
                             )
                         )
                     },
@@ -109,7 +103,6 @@ class MainActivity : ComponentActivity() {
         val granted = checkStoragePermission()
         if (granted) {
             if (!hasStoragePermission) hasStoragePermission = true
-            // Refresh cleanly after returning from Settings (e.g. All Files Access or hidden folder toggle)
             libraryViewModel.refreshLibrary()
         }
     }

@@ -23,10 +23,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,17 +60,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.veyra.player.BuildConfig
+import app.veyra.player.data.media.AudioLanguageResolver
+import app.veyra.player.data.model.ScreenOrientationMode
 import app.veyra.player.data.prefs.UserPreferences
 import app.veyra.player.data.prefs.UserPreferencesRepository
 import app.veyra.player.engine.DecoderMode
 import app.veyra.player.ui.theme.VeyraColors
+import app.veyra.player.ui.trash.RecycleBinActivity
 import kotlinx.coroutines.launch
 
-/**
- * Exact match to the BitStream setting.png mockup:
- * pure #000000 background, #12151A rounded section cards, solid white active segments/switches
- * with dark thumb circles, white sliders, and red-outlined clear history button.
- */
 @Composable
 fun SettingsScreen(
     prefsRepo: UserPreferencesRepository,
@@ -79,30 +81,21 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var showClearDialog by remember { mutableStateOf(false) }
     var showAllFilesPrompt by remember { mutableStateOf(false) }
+    var showOrientationDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = if (prefs.pureBlackOled) VeyraColors.Black else VeyraColors.DeepSlate,
         topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = VeyraColors.TextPrimary)
-                }
+            Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = VeyraColors.TextPrimary) }
                 Spacer(Modifier.width(4.dp))
                 Text("Settings", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
             }
         },
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .navigationBarsPadding(),
+            modifier = Modifier.fillMaxSize().padding(innerPadding).navigationBarsPadding(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -116,49 +109,43 @@ fun SettingsScreen(
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (selected) VeyraColors.Accent else VeyraColors.Surface2,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .border(1.dp, if (selected) VeyraColors.Accent else VeyraColors.Hairline, RoundedCornerShape(10.dp))
-                                    .clickable { scope.launch { prefsRepo.setDefaultDecoder(mode) } },
+                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).border(1.dp, if (selected) VeyraColors.Accent else VeyraColors.Hairline, RoundedCornerShape(10.dp)).clickable { scope.launch { prefsRepo.setDefaultDecoder(mode) } },
                             ) {
-                                Text(
-                                    text = mode.badge,
-                                    color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 12.dp),
-                                )
+                                Text(mode.badge, color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 12.dp))
                             }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("${prefs.defaultDecoder.badge}: ${prefs.defaultDecoder.description}", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary)
                     Spacer(Modifier.height(18.dp))
-                    BitStreamToggleRow(
-                        title = "Auto HW → SW fallback",
-                        subtitle = "Gracefully recover if MediaCodec rejects a stream",
-                        checked = prefs.autoDecoderFallback,
-                        onCheckedChange = { scope.launch { prefsRepo.setAutoDecoderFallback(it) } },
+                    BitStreamToggleRow("Auto HW → SW fallback", "Gracefully recover if MediaCodec rejects a stream", prefs.autoDecoderFallback) { scope.launch { prefsRepo.setAutoDecoderFallback(it) } }
+                }
+            }
+
+            item {
+                SettingsCard("SCREEN & ORIENTATION") {
+                    SelectorRow(
+                        title = "Player orientation",
+                        value = prefs.playerOrientationMode.label,
+                        subtitle = prefs.playerOrientationMode.subtitle,
+                        onClick = { showOrientationDialog = true },
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    val langLabel = AudioLanguageResolver.languageOptions.firstOrNull { it.first == prefs.preferredAudioLanguage }?.second ?: prefs.preferredAudioLanguage
+                    SelectorRow(
+                        title = "Preferred audio language",
+                        value = prefs.preferredAudioLanguage.uppercase(),
+                        subtitle = langLabel,
+                        onClick = { showLanguageDialog = true },
                     )
                 }
             }
 
             item {
                 SettingsCard("PLAYBACK & GESTURES") {
-                    BitStreamToggleRow(
-                        title = "200% software volume boost",
-                        subtitle = "Allow right-edge volume swipe above 100%",
-                        checked = prefs.allowVolumeBoost,
-                        onCheckedChange = { scope.launch { prefsRepo.setAllowVolumeBoost(it) } },
-                    )
+                    BitStreamToggleRow("200% software volume boost", "Allow right-edge volume swipe above 100%", prefs.allowVolumeBoost) { scope.launch { prefsRepo.setAllowVolumeBoost(it) } }
                     Spacer(Modifier.height(18.dp))
-                    BitStreamToggleRow(
-                        title = "Double-tap seek",
-                        subtitle = "Double-tap left/right edge to jump",
-                        checked = prefs.doubleTapSeekEnabled,
-                        onCheckedChange = { scope.launch { prefsRepo.setDoubleTapSeekEnabled(it) } },
-                    )
+                    BitStreamToggleRow("Double-tap seek", "Double-tap left/right edge to jump", prefs.doubleTapSeekEnabled) { scope.launch { prefsRepo.setDoubleTapSeekEnabled(it) } }
                     Spacer(Modifier.height(18.dp))
                     Text("Seek step", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp))
                     Spacer(Modifier.height(10.dp))
@@ -168,81 +155,40 @@ fun SettingsScreen(
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (selected) VeyraColors.Accent else VeyraColors.Surface2,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .border(1.dp, if (selected) VeyraColors.Accent else VeyraColors.Hairline, RoundedCornerShape(10.dp))
-                                    .clickable { scope.launch { prefsRepo.setSeekStepSeconds(sec) } },
-                            ) {
-                                Text(
-                                    text = "${sec}s",
-                                    color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 11.dp),
-                                )
-                            }
+                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).border(1.dp, if (selected) VeyraColors.Accent else VeyraColors.Hairline, RoundedCornerShape(10.dp)).clickable { scope.launch { prefsRepo.setSeekStepSeconds(sec) } },
+                            ) { Text("${sec}s", color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 11.dp)) }
                         }
                     }
                     Spacer(Modifier.height(18.dp))
-                    BitStreamToggleRow(
-                        title = "Auto-resume playback",
-                        subtitle = "Restore millisecond position per video",
-                        checked = prefs.autoResumeEnabled,
-                        onCheckedChange = { scope.launch { prefsRepo.setAutoResumeEnabled(it) } },
-                    )
+                    BitStreamToggleRow("Auto-resume playback", "Restore millisecond position per video", prefs.autoResumeEnabled) { scope.launch { prefsRepo.setAutoResumeEnabled(it) } }
                     Spacer(Modifier.height(18.dp))
-                    BitStreamToggleRow(
-                        title = "Background audio mode",
-                        subtitle = "Keep audio running via foreground notification",
-                        checked = prefs.backgroundAudioEnabled,
-                        onCheckedChange = { scope.launch { prefsRepo.setBackgroundAudioEnabled(it) } },
-                    )
+                    BitStreamToggleRow("Background audio mode", "Show persistent mini-player & keep audio running when leaving", prefs.backgroundAudioEnabled) { scope.launch { prefsRepo.setBackgroundAudioEnabled(it) } }
                     Spacer(Modifier.height(18.dp))
-                    BitStreamToggleRow(
-                        title = "Remember brightness",
-                        subtitle = "Restore last player brightness gesture level",
-                        checked = prefs.rememberBrightness,
-                        onCheckedChange = { scope.launch { prefsRepo.setRememberBrightness(it) } },
-                    )
+                    BitStreamToggleRow("Remember brightness", "Restore last player brightness gesture level", prefs.rememberBrightness) { scope.launch { prefsRepo.setRememberBrightness(it) } }
                 }
             }
 
             item {
                 SettingsCard("LIBRARY & TABS") {
-                    BitStreamToggleRow(
-                        title = "Show Music / Audio tab",
-                        subtitle = "Disable to hide the Audio tab and skip audio indexing",
-                        checked = prefs.showAudioTab,
-                        onCheckedChange = {
-                            scope.launch {
-                                prefsRepo.setShowAudioTab(it)
-                                onLibrarySettingsChanged()
-                            }
-                        },
-                    )
+                    BitStreamToggleRow("Show Music / Audio tab", "Disable to hide the Audio tab and skip audio indexing", prefs.showAudioTab) {
+                        scope.launch { prefsRepo.setShowAudioTab(it); onLibrarySettingsChanged() }
+                    }
                     Spacer(Modifier.height(18.dp))
-                    BitStreamToggleRow(
-                        title = "Show Live TV / Channels tab",
-                        subtitle = "Disable to hide Channels and skip IPTV fetching",
-                        checked = prefs.showChannelsTab,
-                        onCheckedChange = { scope.launch { prefsRepo.setShowChannelsTab(it) } },
-                    )
+                    BitStreamToggleRow("Show Live TV / Channels tab", "Disable to hide Channels and skip IPTV fetching", prefs.showChannelsTab) {
+                        scope.launch { prefsRepo.setShowChannelsTab(it) }
+                    }
                     Spacer(Modifier.height(18.dp))
-                    BitStreamToggleRow(
-                        title = "Scan hidden folders & .nomedia",
-                        subtitle = "Include dot-folders (.hidden) and folders with .nomedia files",
-                        checked = prefs.scanHiddenFolders,
-                        onCheckedChange = { enabled ->
-                            scope.launch {
-                                prefsRepo.setScanHiddenFolders(enabled)
-                                onLibrarySettingsChanged()
-                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-                                    showAllFilesPrompt = true
-                                }
-                            }
-                        },
-                    )
+                    BitStreamToggleRow("Show Radio tab", "Disable to hide live radio stations and skip directory fetching", prefs.showRadioTab) {
+                        scope.launch { prefsRepo.setShowRadioTab(it) }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    BitStreamToggleRow("Scan hidden folders & .nomedia", "Include dot-folders (.hidden) and folders with .nomedia files", prefs.scanHiddenFolders) { enabled ->
+                        scope.launch {
+                            prefsRepo.setScanHiddenFolders(enabled)
+                            onLibrarySettingsChanged()
+                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) showAllFilesPrompt = true
+                        }
+                    }
                 }
             }
 
@@ -252,60 +198,31 @@ fun SettingsScreen(
                         Text("Default scale", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp))
                         Text("${"%.0f".format(prefs.defaultSubtitleScale * 100)}%", style = MaterialTheme.typography.labelMedium, color = VeyraColors.TextSecondary)
                     }
-                    Slider(
-                        value = prefs.defaultSubtitleScale,
-                        onValueChange = { scope.launch { prefsRepo.setDefaultSubtitleScale(it) } },
-                        valueRange = 0.5f..2.2f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = VeyraColors.Accent,
-                            activeTrackColor = VeyraColors.Accent,
-                            inactiveTrackColor = Color(0x38FFFFFF),
-                        ),
-                    )
+                    Slider(value = prefs.defaultSubtitleScale, onValueChange = { scope.launch { prefsRepo.setDefaultSubtitleScale(it) } }, valueRange = 0.5f..2.2f, colors = SliderDefaults.colors(thumbColor = VeyraColors.Accent, activeTrackColor = VeyraColors.Accent, inactiveTrackColor = Color(0x38FFFFFF)))
                     Spacer(Modifier.height(6.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Vertical position", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp))
                         Text("${prefs.defaultSubtitlePosY}%", style = MaterialTheme.typography.labelMedium, color = VeyraColors.TextSecondary)
                     }
-                    Slider(
-                        value = prefs.defaultSubtitlePosY.toFloat(),
-                        onValueChange = { scope.launch { prefsRepo.setDefaultSubtitlePosY(it.toInt()) } },
-                        valueRange = 20f..100f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = VeyraColors.Accent,
-                            activeTrackColor = VeyraColors.Accent,
-                            inactiveTrackColor = Color(0x38FFFFFF),
-                        ),
-                    )
+                    Slider(value = prefs.defaultSubtitlePosY.toFloat(), onValueChange = { scope.launch { prefsRepo.setDefaultSubtitlePosY(it.toInt()) } }, valueRange = 20f..100f, colors = SliderDefaults.colors(thumbColor = VeyraColors.Accent, activeTrackColor = VeyraColors.Accent, inactiveTrackColor = Color(0x38FFFFFF)))
                 }
             }
 
             item {
                 SettingsCard("APPEARANCE & DATA") {
-                    BitStreamToggleRow(
-                        title = "Pure black OLED",
-                        subtitle = "True #000000 canvas for maximum contrast and battery savings",
-                        checked = prefs.pureBlackOled,
-                        onCheckedChange = { scope.launch { prefsRepo.setPureBlackOled(it) } },
+                    BitStreamToggleRow("Pure black OLED", "True #000000 canvas for maximum contrast and battery savings", prefs.pureBlackOled) { scope.launch { prefsRepo.setPureBlackOled(it) } }
+                    Spacer(Modifier.height(16.dp))
+                    SelectorRow(
+                        title = "Recycle Bin",
+                        value = "Open",
+                        subtitle = "Restore or permanently delete soft-deleted files",
+                        onClick = { context.startActivity(Intent(context, RecycleBinActivity::class.java)) },
                     )
                     Spacer(Modifier.height(18.dp))
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x14E06C6C))
-                            .border(1.dp, VeyraColors.Rose.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                            .clickable { showClearDialog = true }
-                            .padding(vertical = 13.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x14E06C6C)).border(1.dp, VeyraColors.Rose.copy(alpha = 0.45f), RoundedCornerShape(12.dp)).clickable { showClearDialog = true }.padding(vertical = 13.dp),
                         contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Clear watch history & resume data",
-                            color = VeyraColors.Rose,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 14.sp,
-                        )
-                    }
+                    ) { Text("Clear watch history & resume data", color = VeyraColors.Rose, fontWeight = FontWeight.Medium, fontSize = 14.sp) }
                 }
             }
 
@@ -313,20 +230,65 @@ fun SettingsScreen(
                 SettingsCard("ABOUT BITSTREAM") {
                     Text("BitStream v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp))
                     Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Engine: mpv 0.41.0 · FFmpeg 8.1 · libplacebo 7.360.1 · libass 0.17.4 · dav1d 1.5.3 · mbedTLS 3.6.6",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VeyraColors.TextSecondary,
-                    )
+                    Text("Engine: mpv 0.41.0 · FFmpeg 8.1 · libplacebo 7.360.1 · libass 0.17.4 · dav1d 1.5.3 · mbedTLS 3.6.6", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary)
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Licensed under GNU GPL-3.0-or-later due to bundled libmpv and FFmpeg native binaries. SMBv2/v3 streaming powered by jcifs-ng loopback proxy. YouTube extraction via NewPipeExtractor; Free Live TV via iptv-org public playlists.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VeyraColors.TextSecondary,
-                    )
+                    Text("Licensed under GNU GPL-3.0-or-later. SMBv2/v3 via jcifs-ng loopback proxy. YouTube via NewPipeExtractor + Piped fallback. Free Live TV via iptv-org. Live Radio via Radio Browser API.", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary)
                 }
             }
         }
+    }
+
+    if (showOrientationDialog) {
+        AlertDialog(
+            onDismissRequest = { showOrientationDialog = false },
+            containerColor = VeyraColors.Surface1,
+            title = { Text("Screen Orientation") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ScreenOrientationMode.entries.forEach { mode ->
+                        val selected = prefs.playerOrientationMode == mode
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) VeyraColors.Accent else VeyraColors.Surface2)
+                                .clickable { scope.launch { prefsRepo.setPlayerOrientationMode(mode) }; showOrientationDialog = false }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(mode.label, color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                                Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = if (selected) VeyraColors.OnAccent.copy(alpha = 0.7f) else VeyraColors.TextSecondary)
+                            }
+                            if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = VeyraColors.OnAccent)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showOrientationDialog = false }) { Text("Close", color = VeyraColors.TextSecondary) } },
+        )
+    }
+
+    if (showLanguageDialog) {
+        AlertDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            containerColor = VeyraColors.Surface1,
+            title = { Text("Preferred Audio Language") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AudioLanguageResolver.languageOptions.forEach { (code, label) ->
+                        val selected = prefs.preferredAudioLanguage == code
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) VeyraColors.Accent else VeyraColors.Surface2)
+                                .clickable { scope.launch { prefsRepo.setPreferredAudioLanguage(code) }; showLanguageDialog = false }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary, modifier = Modifier.weight(1f))
+                            if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = VeyraColors.OnAccent)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLanguageDialog = false }) { Text("Close", color = VeyraColors.TextSecondary) } },
+        )
     }
 
     if (showClearDialog) {
@@ -337,13 +299,7 @@ fun SettingsScreen(
             text = { Text("All saved resume positions, decoder overrides, and subtitle offsets will be removed.", color = VeyraColors.TextSecondary) },
             dismissButton = { TextButton(onClick = { showClearDialog = false }) { Text("Cancel", color = VeyraColors.TextSecondary) } },
             confirmButton = {
-                Button(
-                    onClick = {
-                        onClearHistory()
-                        showClearDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = VeyraColors.Rose, contentColor = Color.White),
-                ) { Text("Clear") }
+                Button(onClick = { onClearHistory(); showClearDialog = false }, colors = ButtonDefaults.buttonColors(containerColor = VeyraColors.Rose, contentColor = Color.White)) { Text("Clear") }
             },
         )
     }
@@ -353,12 +309,7 @@ fun SettingsScreen(
             onDismissRequest = { showAllFilesPrompt = false },
             containerColor = VeyraColors.Surface1,
             title = { Text("All Files Access (Optional)") },
-            text = {
-                Text(
-                    "To scan .hidden and .nomedia folders outside MediaStore on Android 11+, grant All Files Access. Otherwise BitStream will still scan accessible folders.",
-                    color = VeyraColors.TextSecondary,
-                )
-            },
+            text = { Text("Grant All Files Access on Android 11+ to scan .hidden/.nomedia folders and safely rename or move files to Recycle Bin.", color = VeyraColors.TextSecondary) },
             dismissButton = { TextButton(onClick = { showAllFilesPrompt = false }) { Text("Skip", color = VeyraColors.TextSecondary) } },
             confirmButton = {
                 Button(
@@ -366,12 +317,7 @@ fun SettingsScreen(
                         showAllFilesPrompt = false
                         runCatching {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                context.startActivity(
-                                    Intent(
-                                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                        Uri.parse("package:${context.packageName}"),
-                                    )
-                                )
+                                context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")))
                             }
                         }
                     },
@@ -383,48 +329,30 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsCard(
-    label: String,
-    content: @Composable () -> Unit,
-) {
+private fun SettingsCard(label: String, content: @Composable () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.8.sp),
-            color = VeyraColors.TextSecondary,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(VeyraColors.Surface1)
-                .border(1.dp, VeyraColors.Hairline, RoundedCornerShape(20.dp))
-                .padding(18.dp),
-        ) {
-            content()
-        }
+        Text(label, style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.8.sp), color = VeyraColors.TextSecondary, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(VeyraColors.Surface1).border(1.dp, VeyraColors.Hairline, RoundedCornerShape(20.dp)).padding(18.dp)) { content() }
     }
 }
 
-/**
- * Custom crisp pill switch matching setting.png:
- * ON = pure white pill track with dark circle thumb on the right;
- * OFF = dark pill track with muted grey thumb on the left.
- */
 @Composable
-private fun BitStreamToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+private fun SelectorRow(title: String, value: String, subtitle: String, onClick: () -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), color = VeyraColors.TextPrimary)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(value, style = MaterialTheme.typography.labelMedium, color = VeyraColors.TextPrimary)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = VeyraColors.TextTertiary, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun BitStreamToggleRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), color = VeyraColors.TextPrimary)
             Spacer(Modifier.height(2.dp))
@@ -432,21 +360,13 @@ private fun BitStreamToggleRow(
         }
         Spacer(Modifier.width(14.dp))
         Box(
-            modifier = Modifier
-                .width(52.dp)
-                .height(30.dp)
-                .clip(RoundedCornerShape(999.dp))
+            modifier = Modifier.width(52.dp).height(30.dp).clip(RoundedCornerShape(999.dp))
                 .background(if (checked) VeyraColors.Accent else VeyraColors.Surface3)
                 .border(1.dp, if (checked) VeyraColors.Accent else VeyraColors.HairlineStrong, RoundedCornerShape(999.dp))
                 .padding(3.dp),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(if (checked) VeyraColors.OnAccent else VeyraColors.TextSecondary),
-            )
+            Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(if (checked) VeyraColors.OnAccent else VeyraColors.TextSecondary))
         }
     }
 }

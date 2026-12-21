@@ -2,6 +2,7 @@ package app.veyra.player.ui.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,10 +21,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
@@ -69,16 +72,13 @@ fun AudioTabContent(
     onShuffle: () -> Unit,
     onCycleSort: () -> Unit,
     onPlayTrack: (Int) -> Unit,
-    onToggleMiniPlayPause: () -> Unit,
-    onMiniNext: () -> Unit,
-    onOpenMiniPlayer: () -> Unit,
+    onRenameAudio: (AudioItem) -> Unit,
+    onShareAudio: (AudioItem) -> Unit,
+    onDeleteAudio: (AudioItem) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        // Top Action Buttons: Solid white "Play all" + dark outlined "Shuffle"
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Button(
@@ -117,19 +117,12 @@ fun AudioTabContent(
             }
         }
 
-        // TRACKS · N header + Sort button
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "TRACKS · ${audios.size}",
-                style = MaterialTheme.typography.labelMedium,
-                color = VeyraColors.TextSecondary,
-            )
+            Text("TRACKS · ${audios.size}", style = MaterialTheme.typography.labelMedium, color = VeyraColors.TextSecondary)
             Text(
                 text = "Sort: ${sortOrder.label}",
                 style = MaterialTheme.typography.labelMedium,
@@ -142,23 +135,13 @@ fun AudioTabContent(
         }
 
         if (audios.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center,
-            ) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = VeyraColors.TextTertiary, modifier = Modifier.size(44.dp))
                     Spacer(Modifier.height(12.dp))
                     Text("No audio tracks found", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Supports MP3, M4A, FLAC, WAV, OGG, Opus, and AAC.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VeyraColors.TextTertiary,
-                    )
+                    Text("Supports MP3, M4A, FLAC, WAV, OGG, Opus, and AAC.", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextTertiary)
                 }
             }
         } else {
@@ -173,19 +156,12 @@ fun AudioTabContent(
                         tint = audioCardTints[index % audioCardTints.size],
                         isActive = playerState.isAudioMode && playerState.mediaUri == audio.uri,
                         onClick = { onPlayTrack(index) },
+                        onRename = { onRenameAudio(audio) },
+                        onShare = { onShareAudio(audio) },
+                        onDelete = { onDeleteAudio(audio) },
                     )
                 }
             }
-        }
-
-        // Persistent Bottom Mini-Player Bar when audio is active
-        if (playerState.hasMedia && playerState.isAudioMode) {
-            AudioMiniPlayerBar(
-                state = playerState,
-                onClick = onOpenMiniPlayer,
-                onTogglePlayPause = onToggleMiniPlayPause,
-                onNext = onMiniNext,
-            )
         }
     }
 }
@@ -196,6 +172,9 @@ fun AudioTrackRow(
     tint: Color,
     isActive: Boolean,
     onClick: () -> Unit,
+    onRename: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -204,68 +183,51 @@ fun AudioTrackRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(VeyraColors.Surface1)
-            .border(
-                1.dp,
-                if (isActive) VeyraColors.Accent.copy(alpha = 0.5f) else VeyraColors.Hairline,
-                RoundedCornerShape(18.dp),
+            .border(1.dp, if (isActive) VeyraColors.Accent.copy(alpha = 0.55f) else VeyraColors.Hairline, RoundedCornerShape(18.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { menuOpen = true },
             )
-            .clickable(onClick = onClick)
             .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(tint),
+            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(tint),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.92f),
-                modifier = Modifier.size(22.dp),
-            )
+            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = audio.displayName,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = VeyraColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text(audio.displayName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
-            Text(
-                text = "${formatMs(audio.durationMs)} · ${audio.folderName}",
-                style = MaterialTheme.typography.bodySmall,
-                color = VeyraColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text("${formatMs(audio.durationMs)} · ${audio.folderName}", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box {
             IconButton(onClick = { menuOpen = true }) {
                 Icon(Icons.Rounded.MoreVert, contentDescription = "Options", tint = VeyraColors.TextSecondary)
             }
-            DropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-                containerColor = VeyraColors.Surface2,
-            ) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = VeyraColors.Surface2) {
                 DropdownMenuItem(text = { Text("Play") }, onClick = { menuOpen = false; onClick() })
+                DropdownMenuItem(text = { Text("Rename") }, onClick = { menuOpen = false; onRename() })
+                DropdownMenuItem(text = { Text("Share") }, onClick = { menuOpen = false; onShare() })
+                DropdownMenuItem(text = { Text("Move to Recycle Bin", color = VeyraColors.Rose) }, onClick = { menuOpen = false; onDelete() })
             }
         }
     }
 }
 
+/**
+ * Persistent minimized floating player bar displayed across ALL Home tabs whenever background
+ * playback is active. Includes Play/Pause, Next (if queued), and explicit Close (X) dismiss button.
+ */
 @Composable
-fun AudioMiniPlayerBar(
+fun FloatingMiniPlayerBar(
     state: PlayerState,
     onClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
+    onClose: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -275,53 +237,53 @@ fun AudioMiniPlayerBar(
             .background(VeyraColors.Surface2)
             .border(1.dp, VeyraColors.HairlineStrong, RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(44.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(VeyraColors.AudioBlue),
+                .background(if (state.mediaType == "RADIO") VeyraColors.AudioPlum else VeyraColors.AudioBlue),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(
+                if (state.mediaType == "RADIO") Icons.Rounded.Radio else Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
+            Text(state.mediaTitle.ifBlank { "Now Playing" }, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                text = state.mediaTitle.ifBlank { "Audio" },
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = VeyraColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${formatMs(state.positionMs)} / ${formatMs(state.durationMs)}",
+                text = if (state.isLiveStream) "LIVE · ${state.mediaSubtitle.ifBlank { state.mediaType }}" else "${formatMs(state.positionMs)} / ${formatMs(state.durationMs)}",
                 style = MaterialTheme.typography.labelMedium,
-                color = VeyraColors.TextSecondary,
+                color = if (state.isLiveStream) VeyraColors.LiveRed else VeyraColors.TextSecondary,
             )
         }
         Surface(
             shape = CircleShape,
             color = VeyraColors.Accent,
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onTogglePlayPause),
+            modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onTogglePlayPause),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = "Play/Pause",
                     tint = VeyraColors.OnAccent,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
-        Spacer(Modifier.width(4.dp))
-        IconButton(onClick = onNext) {
-            Icon(Icons.Rounded.SkipNext, contentDescription = "Next track", tint = VeyraColors.TextPrimary, modifier = Modifier.size(26.dp))
+        if (state.queueSize > 1) {
+            IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = VeyraColors.TextPrimary, modifier = Modifier.size(22.dp))
+            }
+        }
+        IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Rounded.Close, contentDescription = "Stop & close", tint = VeyraColors.TextSecondary, modifier = Modifier.size(20.dp))
         }
     }
 }

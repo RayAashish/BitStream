@@ -1,47 +1,41 @@
 <div align="center">
   <img src="branding/bitstream-icon.svg" width="96" height="96" alt="BitStream Logo" />
   <h1>BitStream</h1>
-  <p><strong>Video · Audio · Live TV — OLED hybrid Android media player powered by libmpv, FFmpeg, NewPipeExtractor &amp; iptv-org.</strong></p>
+  <p><strong>Video · Audio · Live TV · Radio — OLED hybrid Android media player powered by libmpv, FFmpeg, NewPipeExtractor, iptv-org &amp; Radio Browser.</strong></p>
 
   <p>
-    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.1.0/BitStream-v1.1.0-arm64-v8a.apk"><strong>Download APK (arm64-v8a · 28.7 MB)</strong></a>
+    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.2.0/BitStream-v1.2.0-arm64-v8a.apk"><strong>Download APK (arm64-v8a · 28.7 MB)</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.1.0/BitStream-v1.1.0-armeabi-v7a.apk">arm32 (26.4 MB)</a>
+    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.2.0/BitStream-v1.2.0-armeabi-v7a.apk">arm32 (26.5 MB)</a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/RayAashish/BitStream/releases/tag/v1.1.0">Release v1.1.0</a>
+    <a href="https://github.com/RayAashish/BitStream/releases/tag/v1.2.0">Release v1.2.0</a>
   </p>
 </div>
 
 ---
 
-## Direct Download (`v1.1.0`)
+## Direct Download (`v1.2.0`)
 
 | Build | ABI | Size | Download |
 | :--- | :--- | :--- | :--- |
-| **Recommended** | `arm64-v8a` | 28.7 MB (`30,044,638` bytes) | [BitStream-v1.1.0-arm64-v8a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.1.0/BitStream-v1.1.0-arm64-v8a.apk) |
-| Legacy 32-bit | `armeabi-v7a` | 26.4 MB (`27,725,406` bytes) | [BitStream-v1.1.0-armeabi-v7a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.1.0/BitStream-v1.1.0-armeabi-v7a.apk) |
+| **Recommended** | `arm64-v8a` | 28.7 MB (`30,093,994` bytes) | [BitStream-v1.2.0-arm64-v8a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.2.0/BitStream-v1.2.0-arm64-v8a.apk) |
+| Legacy 32-bit | `armeabi-v7a` | 26.5 MB (`27,774,762` bytes) | [BitStream-v1.2.0-armeabi-v7a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.2.0/BitStream-v1.2.0-armeabi-v7a.apk) |
 
 - **Requirements**: Android 8.0+ (`minSdk 26`, `targetSdk 35`, 16 KB page-aligned native libraries)
 - **Signing**: RSA-2048 SHA-256 (`95eb8d92380794cd403138925bf18a51d3b11c77619450565105a78db2c074bc`)
 
 ---
 
-## What's New in `v1.1.0`
-- **Rebrand & Pixel Play Identity**: Renamed from Veyra to **BitStream** with the Pixel Play adaptive vector icon, pure `#000000` OLED canvas, `#12151A` / `#161A20` hairline cards, and high-contrast solid white active pills matching the official mockups.
-- **Full Audio Player (`Audio` Tab)**: `MediaStore.Audio` indexing (`.mp3`, `.m4a`, `.flac`, `.wav`, `.ogg`, `.opus`, `.aac`), `Play all` & `Shuffle`, sort by Recent/Name/Duration, persistent bottom mini-player bar, and foreground `MediaSession` controls (`Play/Pause/Prev/Next/Seek`) even with screen off.
-- **Fixed YouTube Link Playback**: Integrated `NewPipeExtractor v0.27.1` to resolve `youtube.com/watch`, `youtu.be`, `shorts`, and `live` URLs into direct DASH/HLS streams (injecting separate DASH audio via mpv `audio-add`), with a `"Resolving stream…"` loading card and clear errors for age-restricted/geo-blocked/private links.
-- **Free Live TV & Sports (`Channels` Tab)**: Powered by public zero-API-key `iptv-org/iptv` playlists (`Sports`, `News`, `Movies`, `Music`, `Entertainment`), fast M3U parser, Room cache, Coil channel logos, search, category pills, and custom M3U playlist URL support.
-- **Library & Tab Toggles + Hidden Folder Scanner**: Settings toggles to show/hide **Audio** and **Channels** tabs (skipping indexing/fetching when off), plus MX Player-style **Scan hidden folders & `.nomedia`** (with optional Android 11+ All Files Access prompt).
-- **Critical Back-Gesture Fix**: Dedicated `SettingsActivity` + nested `BackHandler` guards ensure system back swipes from Settings always return cleanly to **Home** or **Player** (never exiting the app).
-
----
-
-## Core Features
-- **Zero-copy `SurfaceView` + `libmpv`**: `vo=gpu`, `gpu-context=android`, `HW` (`mediacodec`), `HW+` (`mediacodec-copy`), `SW` (`FFmpeg 8.1` + `dav1d 1.5.3`) with auto `HW → HW+ → SW` fallback.
-- **Floating Player Controls**: Top bar, quick action pills (`Audio` | `Subs` | `1.0×` | `PiP` | Headphones/BG), floating aspect-ratio bar (`Fit` | `Stretch` | `Fill` | `16:9` | `4:3`), and rounded seek/transport dock.
-- **MX-Style Gestures** (`systemGestureExclusionRects` protected): Brightness (left), 0–200% softvol volume boost (right), fine scrub seek, double-tap seek, GPU pinch-to-zoom/pan, subtitle resize/reposition/line-jump (`sub-seek ±1`), long-press `2.0×` speed boost, and lock mode.
-- **Subtitles & Streams**: `libass 0.17.4` ASS/SSA, dual subtitles (`secondary-sid`), external SAF loader, HTTP/HTTPS, HLS, DASH, RTSP, WebDAV, SMBv2/v3 (`jcifs-ng` loopback HTTP 206 proxy), YouTube, and IPTV.
-- **Persistence**: Room v2 (`MIGRATION_1_2`) + DataStore Preferences.
+## What's New in `v1.2.0`
+- **Strict Single-Session Audio Isolation**: Atomic `sessionGeneration` coordinator stops and releases the previous source before loading any new item—zero overlapping audio across Live TV, Radio, Video, Audio, and Streams. Backing out stops playback immediately when Background Audio is OFF (or on Live TV), and shows a **global persistent floating mini-player bar with a Close `✕` button** when Background Audio is ON.
+- **Audio Track Tap → Full Player**: Tapping any audio track opens the full BitStream Player screen with artwork, seek bar, play/pause, and queue prev/next controls.
+- **YouTube Playback Fix (HLS-First)**: Prioritizes adaptive `HLS` master playlists (`1080p60 H.264 + AAC`, zero `audio-add` race), adds matching Chrome `User-Agent` & `Referer` headers to `mpv`, URL normalization for shared text, `Piped` API fallback, and full R8 keep rules for Rhino / `javax.script`.
+- **Player Polish & Inverted Logo**: Crisp solid-white (`#FFFFFF`) background with dark obsidian Pixel Play mark, aspect-ratio bar hidden by default (opens on `Fit` tap, auto-collapses on selection), extra portrait bottom elevation (`navigationBarsPadding() + 20dp`), and crossed-out icons for muted Audio & disabled Background Audio.
+- **MX-Style Screen Orientation Controls**: `Auto rotation`, `Video orientation`, `Portrait`, `Landscape`, `Reverse portrait`, `Reverse landscape`, and `System default` (in Settings and Player overflow menu).
+- **Editable Files/Folders + Recycle Bin**: Rename, Share (`FileProvider`), and Soft-Delete to `.bitstream_trash` with dedicated **Recycle Bin** screen (`Restore`, `Delete Permanently`, `Empty`).
+- **Recently Played (Last 10)**: Dedicated `Recent` tab showing the exact last 10 played videos, audio tracks, streams, TV channels, and radio stations.
+- **Auto Local Audio Language (VLC-Style)**: Picks matching audio tracks from device `TimeZone`/`Locale` (`Asia/Kolkata` → Hindi/Tamil/Telugu/etc., `Asia/Kathmandu` → Nepali/Hindi/English) with manual override in Settings.
+- **Live Radio (`Radio` Tab + Toggle)**: Zero-API-key Radio Browser API directory (`All`, `India`, `Nepal`, `News`, `Music`, `Lo-fi`, `Sports`) with Room caching, Coil station logos, and `Show Radio tab` toggle in Settings.
 
 ---
 
@@ -59,4 +53,4 @@ APKs are generated in `app/build/outputs/apk/release/`.
 
 ## License
 
-Licensed under **GNU GPL-3.0-or-later** — see [LICENSE](LICENSE). Bundles `dev.jdtech.mpv:libmpv` (`mpv 0.41.0`, `FFmpeg 8.1`, `libplacebo 7.360.1`, `libass 0.17.4`, `dav1d 1.5.3`, `mbedtls 3.6.6`), `NewPipeExtractor v0.27.1`, `jcifs-ng 2.1.10`, and consumes public `iptv-org/iptv` M3U playlists.
+Licensed under **GNU GPL-3.0-or-later** — see [LICENSE](LICENSE). Bundles `dev.jdtech.mpv:libmpv` (`mpv 0.41.0`, `FFmpeg 8.1`, `libplacebo 7.360.1`, `libass 0.17.4`, `dav1d 1.5.3`, `mbedtls 3.6.6`), `NewPipeExtractor v0.27.1`, `jcifs-ng 2.1.10`, and consumes public `iptv-org/iptv` & Radio Browser API directories.

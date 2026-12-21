@@ -3,26 +3,24 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Column 0: 7 white rounded pixel squares -->
-    <group android:fillColor="#FFFFFFFF">
-        <path android:fillColor="#FFFFFFFF" android:pathData="M41.6,25h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-        <path android:fillColor="#FFFFFFFF" android:pathData="M41.6,33.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-        <path android:fillColor="#FFFFFFFF" android:pathData="M41.6,42h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-        <path android:fillColor="#FFFFFFFF" android:pathData="M41.6,50.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-        <path android:fillColor="#FFFFFFFF" android:pathData="M41.6,59h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-        <path android:fillColor="#FFFFFFFF" android:pathData="M41.6,67.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-        <path android:fillColor="#FFFFFFFF" android:pathData="M41.6,76h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-    </group>
-    <!-- Column 1: 5 silver rounded pixel squares -->
-    <path android:fillColor="#FFCBD1DA" android:pathData="M50.1,33.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-    <path android:fillColor="#FFCBD1DA" android:pathData="M50.1,42h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-    <path android:fillColor="#FFCBD1DA" android:pathData="M50.1,50.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-    <path android:fillColor="#FFCBD1DA" android:pathData="M50.1,59h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-    <path android:fillColor="#FFCBD1DA" android:pathData="M50.1,67.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-    <!-- Column 2: 3 slate rounded pixel squares -->
-    <path android:fillColor="#FF9198A4" android:pathData="M58.6,42h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-    <path android:fillColor="#FF9198A4" android:pathData="M58.6,50.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-    <path android:fillColor="#FF9198A4" android:pathData="M58.6,59h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
-    <!-- Column 3: 1 dark slate rounded pixel square -->
-    <path android:fillColor="#FF5E6572" android:pathData="M67.1,50.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <!-- Column 0: 7 dark obsidian pixel squares -->
+    <path android:fillColor="#FF0B0E14" android:pathData="M41.6,25h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF0B0E14" android:pathData="M41.6,33.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF0B0E14" android:pathData="M41.6,42h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF0B0E14" android:pathData="M41.6,50.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF0B0E14" android:pathData="M41.6,59h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF0B0E14" android:pathData="M41.6,67.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF0B0E14" android:pathData="M41.6,76h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <!-- Column 1: 5 deep slate pixel squares -->
+    <path android:fillColor="#FF303846" android:pathData="M50.1,33.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF303846" android:pathData="M50.1,42h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF303846" android:pathData="M50.1,50.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF303846" android:pathData="M50.1,59h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF303846" android:pathData="M50.1,67.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <!-- Column 2: 3 mid slate pixel squares -->
+    <path android:fillColor="#FF647082" android:pathData="M58.6,42h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF647082" android:pathData="M58.6,50.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <path android:fillColor="#FF647082" android:pathData="M58.6,59h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
+    <!-- Column 3: 1 soft cool grey pixel square -->
+    <path android:fillColor="#FF9AA4B2" android:pathData="M67.1,50.5h3.6a1.6,1.6 0,0 1,1.6 1.6v3.6a1.6,1.6 0,0 1,-1.6 1.6h-3.6a1.6,1.6 0,0 1,-1.6 -1.6v-3.6a1.6,1.6 0,0 1,1.6 -1.6z"/>
 </vector>

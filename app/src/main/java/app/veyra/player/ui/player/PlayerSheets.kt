@@ -51,6 +51,7 @@ import kotlin.math.roundToInt
 fun AudioTrackSheet(
     state: PlayerState,
     onSelectAudio: (Int) -> Unit,
+    onToggleMute: () -> Unit = {},
     onAudioDelayChange: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -67,7 +68,16 @@ fun AudioTrackSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Audio Tracks", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Audio Tracks", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(onClick = onToggleMute, shape = RoundedCornerShape(999.dp)) {
+                    Text(if (state.isMuted) "Unmute" else "Mute", color = if (state.isMuted) VeyraColors.Rose else VeyraColors.TextPrimary)
+                }
+            }
             TrackOptionRow(
                 label = "Disable Audio",
                 selected = state.activeAudioTrackId < 0,

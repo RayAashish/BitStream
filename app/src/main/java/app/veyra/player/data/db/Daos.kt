@@ -12,7 +12,7 @@ interface PlaybackDao {
     @Query("SELECT * FROM playback_records ORDER BY lastPlayedAt DESC")
     fun observeAll(): Flow<List<PlaybackRecordEntity>>
 
-    @Query("SELECT * FROM playback_records WHERE lastPlayedAt > 0 ORDER BY lastPlayedAt DESC LIMIT 40")
+    @Query("SELECT * FROM playback_records WHERE lastPlayedAt > 0 ORDER BY lastPlayedAt DESC LIMIT 10")
     fun observeRecent(): Flow<List<PlaybackRecordEntity>>
 
     @Query("SELECT * FROM playback_records WHERE uri = :uri LIMIT 1")
@@ -80,4 +80,34 @@ interface CustomPlaylistDao {
 
     @Query("DELETE FROM custom_playlists WHERE id = :id")
     suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface RadioStationDao {
+    @Query("SELECT * FROM radio_stations ORDER BY votes DESC, name ASC")
+    fun observeAll(): Flow<List<RadioStationEntity>>
+
+    @Query("SELECT COUNT(*) FROM radio_stations")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(stations: List<RadioStationEntity>)
+
+    @Query("DELETE FROM radio_stations")
+    suspend fun clearAll()
+}
+
+@Dao
+interface RecycleBinDao {
+    @Query("SELECT * FROM recycle_bin ORDER BY deletedAt DESC")
+    fun observeAll(): Flow<List<RecycleBinEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entry: RecycleBinEntity): Long
+
+    @Query("DELETE FROM recycle_bin WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM recycle_bin")
+    suspend fun clearAll()
 }

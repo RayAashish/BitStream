@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.veyra.player.data.model.AudioSortOrder
+import app.veyra.player.data.model.ScreenOrientationMode
 import app.veyra.player.data.model.SortOrder
 import app.veyra.player.engine.DecoderMode
 import kotlinx.coroutines.flow.Flow
@@ -36,7 +37,10 @@ data class UserPreferences(
     val pureBlackOled: Boolean = true,
     val showAudioTab: Boolean = true,
     val showChannelsTab: Boolean = true,
+    val showRadioTab: Boolean = true,
     val scanHiddenFolders: Boolean = false,
+    val playerOrientationMode: ScreenOrientationMode = ScreenOrientationMode.AUTO_ROTATION,
+    val preferredAudioLanguage: String = "auto",
     val lastLibraryScanMs: Long = 0L,
 )
 
@@ -60,7 +64,10 @@ class UserPreferencesRepository(private val context: Context) {
         val PURE_BLACK = booleanPreferencesKey("pure_black_oled")
         val SHOW_AUDIO_TAB = booleanPreferencesKey("show_audio_tab")
         val SHOW_CHANNELS_TAB = booleanPreferencesKey("show_channels_tab")
+        val SHOW_RADIO_TAB = booleanPreferencesKey("show_radio_tab")
         val SCAN_HIDDEN = booleanPreferencesKey("scan_hidden_folders")
+        val ORIENTATION_MODE = stringPreferencesKey("player_orientation_mode")
+        val PREFERRED_AUDIO_LANG = stringPreferencesKey("preferred_audio_lang")
         val LAST_SCAN = stringPreferencesKey("last_scan_ms")
     }
 
@@ -84,88 +91,35 @@ class UserPreferencesRepository(private val context: Context) {
             pureBlackOled = p[Keys.PURE_BLACK] ?: true,
             showAudioTab = p[Keys.SHOW_AUDIO_TAB] ?: true,
             showChannelsTab = p[Keys.SHOW_CHANNELS_TAB] ?: true,
+            showRadioTab = p[Keys.SHOW_RADIO_TAB] ?: true,
             scanHiddenFolders = p[Keys.SCAN_HIDDEN] ?: false,
+            playerOrientationMode = ScreenOrientationMode.fromStored(p[Keys.ORIENTATION_MODE]),
+            preferredAudioLanguage = p[Keys.PREFERRED_AUDIO_LANG] ?: "auto",
             lastLibraryScanMs = p[Keys.LAST_SCAN]?.toLongOrNull() ?: 0L,
         )
     }
 
-    suspend fun setDefaultDecoder(mode: DecoderMode) {
-        context.veyraDataStore.edit { it[Keys.DEFAULT_DECODER] = mode.name }
-    }
-
-    suspend fun setAutoDecoderFallback(enabled: Boolean) {
-        context.veyraDataStore.edit { it[Keys.AUTO_FALLBACK] = enabled }
-    }
-
-    suspend fun setSeekStepSeconds(seconds: Int) {
-        context.veyraDataStore.edit { it[Keys.SEEK_STEP] = seconds.coerceIn(5, 60) }
-    }
-
-    suspend fun setDoubleTapSeekEnabled(enabled: Boolean) {
-        context.veyraDataStore.edit { it[Keys.DOUBLE_TAP_SEEK] = enabled }
-    }
-
-    suspend fun setDefaultPlaybackSpeed(speed: Float) {
-        context.veyraDataStore.edit { it[Keys.DEFAULT_SPEED] = speed.coerceIn(0.25f, 4.0f) }
-    }
-
-    suspend fun setAllowVolumeBoost(enabled: Boolean) {
-        context.veyraDataStore.edit { it[Keys.ALLOW_BOOST] = enabled }
-    }
-
-    suspend fun setBackgroundAudioEnabled(enabled: Boolean) {
-        context.veyraDataStore.edit { it[Keys.BG_AUDIO] = enabled }
-    }
-
-    suspend fun setAutoResumeEnabled(enabled: Boolean) {
-        context.veyraDataStore.edit { it[Keys.AUTO_RESUME] = enabled }
-    }
-
-    suspend fun setDefaultSubtitleScale(scale: Float) {
-        context.veyraDataStore.edit { it[Keys.SUB_SCALE] = scale.coerceIn(0.4f, 3.0f) }
-    }
-
-    suspend fun setDefaultSubtitlePosY(posY: Int) {
-        context.veyraDataStore.edit { it[Keys.SUB_POS_Y] = posY.coerceIn(10, 100) }
-    }
-
-    suspend fun setRememberBrightness(enabled: Boolean) {
-        context.veyraDataStore.edit { it[Keys.REMEMBER_BRIGHTNESS] = enabled }
-    }
-
-    suspend fun setLastBrightness(brightness: Float) {
-        context.veyraDataStore.edit { it[Keys.LAST_BRIGHTNESS] = brightness }
-    }
-
-    suspend fun setSortOrder(order: SortOrder) {
-        context.veyraDataStore.edit { it[Keys.SORT_ORDER] = order.name }
-    }
-
-    suspend fun setAudioSortOrder(order: AudioSortOrder) {
-        context.veyraDataStore.edit { it[Keys.AUDIO_SORT_ORDER] = order.name }
-    }
-
-    suspend fun setGridView(grid: Boolean) {
-        context.veyraDataStore.edit { it[Keys.GRID_VIEW] = grid }
-    }
-
-    suspend fun setPureBlackOled(enabled: Boolean) {
-        context.veyraDataStore.edit { it[Keys.PURE_BLACK] = enabled }
-    }
-
-    suspend fun setShowAudioTab(enabled: Boolean) {
-        context.veyraDataStore.edit { it[Keys.SHOW_AUDIO_TAB] = enabled }
-    }
-
-    suspend fun setShowChannelsTab(enabled: Boolean) {
-        context.veyraDataStore.edit { it[Keys.SHOW_CHANNELS_TAB] = enabled }
-    }
-
-    suspend fun setScanHiddenFolders(enabled: Boolean) {
-        context.veyraDataStore.edit { it[Keys.SCAN_HIDDEN] = enabled }
-    }
-
-    suspend fun setLastLibraryScanMs(timeMs: Long) {
-        context.veyraDataStore.edit { it[Keys.LAST_SCAN] = timeMs.toString() }
-    }
+    suspend fun setDefaultDecoder(mode: DecoderMode) { context.veyraDataStore.edit { it[Keys.DEFAULT_DECODER] = mode.name } }
+    suspend fun setAutoDecoderFallback(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.AUTO_FALLBACK] = enabled } }
+    suspend fun setSeekStepSeconds(seconds: Int) { context.veyraDataStore.edit { it[Keys.SEEK_STEP] = seconds.coerceIn(5, 60) } }
+    suspend fun setDoubleTapSeekEnabled(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.DOUBLE_TAP_SEEK] = enabled } }
+    suspend fun setDefaultPlaybackSpeed(speed: Float) { context.veyraDataStore.edit { it[Keys.DEFAULT_SPEED] = speed.coerceIn(0.25f, 4.0f) } }
+    suspend fun setAllowVolumeBoost(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.ALLOW_BOOST] = enabled } }
+    suspend fun setBackgroundAudioEnabled(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.BG_AUDIO] = enabled } }
+    suspend fun setAutoResumeEnabled(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.AUTO_RESUME] = enabled } }
+    suspend fun setDefaultSubtitleScale(scale: Float) { context.veyraDataStore.edit { it[Keys.SUB_SCALE] = scale.coerceIn(0.4f, 3.0f) } }
+    suspend fun setDefaultSubtitlePosY(posY: Int) { context.veyraDataStore.edit { it[Keys.SUB_POS_Y] = posY.coerceIn(10, 100) } }
+    suspend fun setRememberBrightness(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.REMEMBER_BRIGHTNESS] = enabled } }
+    suspend fun setLastBrightness(brightness: Float) { context.veyraDataStore.edit { it[Keys.LAST_BRIGHTNESS] = brightness } }
+    suspend fun setSortOrder(order: SortOrder) { context.veyraDataStore.edit { it[Keys.SORT_ORDER] = order.name } }
+    suspend fun setAudioSortOrder(order: AudioSortOrder) { context.veyraDataStore.edit { it[Keys.AUDIO_SORT_ORDER] = order.name } }
+    suspend fun setGridView(grid: Boolean) { context.veyraDataStore.edit { it[Keys.GRID_VIEW] = grid } }
+    suspend fun setPureBlackOled(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.PURE_BLACK] = enabled } }
+    suspend fun setShowAudioTab(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.SHOW_AUDIO_TAB] = enabled } }
+    suspend fun setShowChannelsTab(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.SHOW_CHANNELS_TAB] = enabled } }
+    suspend fun setShowRadioTab(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.SHOW_RADIO_TAB] = enabled } }
+    suspend fun setScanHiddenFolders(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.SCAN_HIDDEN] = enabled } }
+    suspend fun setPlayerOrientationMode(mode: ScreenOrientationMode) { context.veyraDataStore.edit { it[Keys.ORIENTATION_MODE] = mode.name } }
+    suspend fun setPreferredAudioLanguage(code: String) { context.veyraDataStore.edit { it[Keys.PREFERRED_AUDIO_LANG] = code } }
+    suspend fun setLastLibraryScanMs(timeMs: Long) { context.veyraDataStore.edit { it[Keys.LAST_SCAN] = timeMs.toString() } }
 }
