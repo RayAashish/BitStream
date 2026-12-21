@@ -20,8 +20,8 @@ enum class DecoderMode(val badge: String, val mpvHwdec: String, val description:
 
 enum class AspectMode(val label: String) {
     FIT("Fit"),
-    FILL("Crop"),
     STRETCH("Stretch"),
+    FILL("Fill"),
     RATIO_16_9("16:9"),
     RATIO_4_3("4:3"),
     RATIO_21_9("21:9"),
@@ -66,18 +66,30 @@ data class TrackInfo(
         }
 }
 
+data class QueueEntry(
+    val uri: String,
+    val title: String,
+    val subtitle: String = "",
+    val colorIndex: Int = 0,
+)
+
 data class PlayerState(
     val isInitialized: Boolean = false,
     val isPlaying: Boolean = false,
     val isPaused: Boolean = false,
     val isBuffering: Boolean = false,
+    val isResolvingStream: Boolean = false,
+    val resolvingMessage: String? = null,
     val isSeeking: Boolean = false,
     val isEnded: Boolean = false,
     val hasMedia: Boolean = false,
+    val isAudioMode: Boolean = false,
+    val isLiveStream: Boolean = false,
     val errorMessage: String? = null,
     val statusBanner: String? = null,
     val mediaUri: String = "",
     val mediaTitle: String = "",
+    val mediaSubtitle: String = "",
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val bufferedMs: Long = 0L,
@@ -104,4 +116,6 @@ data class PlayerState(
     val zoomScale: Float = 1.0f,
     val panX: Float = 0f,
     val panY: Float = 0f,
+    val queueIndex: Int = -1,
+    val queueSize: Int = 0,
 )

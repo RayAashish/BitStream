@@ -40,3 +40,23 @@ data class NetworkStreamEntity(
     val lastPlayedAt: Long = 0L,
     val addedAt: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "channels")
+data class ChannelEntity(
+    @PrimaryKey val url: String,
+    val name: String,
+    val logoUrl: String = "",
+    val groupTitle: String = "",
+    val category: String = "Live",
+    val sourceId: String = "iptv-org",
+    val fetchedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "custom_playlists")
+data class CustomPlaylistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val url: String,
+    val channelCount: Int = 0,
+    val addedAt: Long = System.currentTimeMillis(),
+)

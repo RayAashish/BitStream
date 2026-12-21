@@ -30,6 +30,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,27 +43,34 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.CropFree
+import androidx.compose.material.icons.rounded.CropLandscape
+import androidx.compose.material.icons.rounded.CropSquare
+import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,9 +91,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,10 +109,12 @@ import androidx.lifecycle.lifecycleScope
 import app.veyra.player.R
 import app.veyra.player.data.prefs.UserPreferences
 import app.veyra.player.data.prefs.UserPreferencesRepository
+import app.veyra.player.engine.AspectMode
 import app.veyra.player.engine.DecoderMode
 import app.veyra.player.engine.PlaybackService
 import app.veyra.player.engine.PlayerState
 import app.veyra.player.engine.VeyraPlayerEngine
+import app.veyra.player.ui.settings.SettingsActivity
 import app.veyra.player.ui.theme.VeyraColors
 import app.veyra.player.ui.theme.VeyraTheme
 import app.veyra.player.util.formatMs
@@ -185,19 +195,27 @@ class PlayerActivity : ComponentActivity() {
                     prefs = prefs,
                     inPipMode = inPipMode,
                     currentBrightness = currentBrightness,
-                    hasPrev = currentIndex > 0,
-                    hasNext = currentIndex >= 0 && currentIndex < playlistUris.lastIndex,
+                    hasPrev = currentIndex > 0 || state.queueIndex > 0,
+                    hasNext = (currentIndex >= 0 && currentIndex < playlistUris.lastIndex) ||
+                        (state.queueSize > 0 && state.queueIndex < state.queueSize - 1),
                     onBack = { finish() },
-                    onPrev = { playPlaylistIndex(currentIndex - 1) },
-                    onNext = { playPlaylistIndex(currentIndex + 1) },
+                    onOpenSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                    onPrev = {
+                        if (state.isAudioMode && engine.skipQueuePrevious()) return@PlayerScreen
+                        playPlaylistIndex(currentIndex - 1)
+                    },
+                    onNext = {
+                        if (state.isAudioMode && engine.skipQueueNext()) return@PlayerScreen
+                        playPlaylistIndex(currentIndex + 1)
+                    },
                     onTogglePlay = engine::togglePlayPause,
                     onSeekBy = engine::seekBy,
                     onSeekTo = engine::seekTo,
                     onCycleDecoder = engine::cycleDecoderMode,
                     onSelectDecoder = { engine.setDecoderMode(it) },
-                    onCycleAspect = engine::cycleAspectMode,
                     onSelectAspect = engine::setAspectMode,
                     onResetZoom = engine::resetZoomAndPan,
+                    onRetryCurrent = { handleLaunchIntent(intent) },
                     onBrightnessChange = ::applyBrightness,
                     onVolumeChange = engine::setVolumePercent,
                     onZoomPanChange = engine::setZoomAndPan,
@@ -211,13 +229,7 @@ class PlayerActivity : ComponentActivity() {
                     onSubPosChange = engine::setSubtitlePosY,
                     onJumpSubLine = engine::jumpSubtitleLine,
                     onPickExternalSub = {
-                        subtitlePicker.launch(
-                            arrayOf(
-                                "text/*",
-                                "application/x-subrip",
-                                "application/octet-stream",
-                            )
-                        )
+                        subtitlePicker.launch(arrayOf("text/*", "application/x-subrip", "application/octet-stream"))
                     },
                     onEnterPip = ::enterPipSafely,
                     onEnterBackgroundAudio = {
@@ -244,9 +256,12 @@ class PlayerActivity : ComponentActivity() {
         intent ?: return
         backgroundAudioHandedOff = false
 
-        val uriStr = intent.getStringExtra(EXTRA_URI)
-            ?: intent.dataString
-            ?: return
+        val uriStr = intent.getStringExtra(EXTRA_URI) ?: intent.dataString ?: return
+        // If reopening the currently active audio track from the mini-player, keep playing seamlessly
+        if (engine.state.value.isAudioMode && engine.state.value.mediaUri == uriStr && engine.state.value.hasMedia) {
+            return
+        }
+
         val title = intent.getStringExtra(EXTRA_TITLE)
             ?: intent.data?.let(::queryDisplayName)
             ?: Uri.decode(uriStr.substringAfterLast('/').substringBefore('?'))
@@ -254,6 +269,7 @@ class PlayerActivity : ComponentActivity() {
         val smbUser = intent.getStringExtra(EXTRA_SMB_USER).orEmpty()
         val smbPass = intent.getStringExtra(EXTRA_SMB_PASS).orEmpty()
         val fromStart = intent.getBooleanExtra(EXTRA_FROM_START, false)
+        val isLive = intent.getBooleanExtra(EXTRA_IS_LIVE, false)
 
         playlistUris = intent.getStringArrayListExtra(EXTRA_PLAYLIST_URIS) ?: arrayListOf()
         playlistTitles = intent.getStringArrayListExtra(EXTRA_PLAYLIST_TITLES) ?: arrayListOf()
@@ -266,15 +282,14 @@ class PlayerActivity : ComponentActivity() {
             smbUsername = smbUser,
             smbPassword = smbPass,
             forceFromStart = fromStart,
+            isLiveStream = isLive,
         )
     }
 
     private fun playPlaylistIndex(index: Int) {
         if (index !in playlistUris.indices) return
         currentIndex = index
-        val uri = playlistUris[index]
-        val title = playlistTitles.getOrElse(index) { "Video" }
-        engine.loadMedia(uriString = uri, title = title)
+        engine.loadMedia(uriString = playlistUris[index], title = playlistTitles.getOrElse(index) { "Video" })
     }
 
     private fun applyBrightness(value: Float) {
@@ -328,10 +343,7 @@ class PlayerActivity : ComponentActivity() {
                 PendingIntent.getBroadcast(this, 1, Intent(PIP_ACTION_REWIND).setPackage(packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
             ),
             RemoteAction(
-                Icon.createWithResource(
-                    this,
-                    if (state.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                ),
+                Icon.createWithResource(this, if (state.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play),
                 getString(if (state.isPlaying) R.string.pip_pause else R.string.pip_play),
                 getString(if (state.isPlaying) R.string.pip_pause else R.string.pip_play),
                 PendingIntent.getBroadcast(this, 2, Intent(PIP_ACTION_PLAY_PAUSE).setPackage(packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
@@ -345,7 +357,7 @@ class PlayerActivity : ComponentActivity() {
         )
         builder.setActions(actions)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(state.isPlaying)
+            builder.setAutoEnterEnabled(state.isPlaying && !state.isAudioMode)
         }
         return builder.build()
     }
@@ -365,7 +377,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S &&
-            engine.state.value.isPlaying && !backgroundAudioHandedOff
+            engine.state.value.isPlaying && !engine.state.value.isAudioMode && !backgroundAudioHandedOff
         ) {
             enterPipSafely()
         }
@@ -374,9 +386,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPipMode = isInPictureInPictureMode
-        if (!isInPictureInPictureMode) {
-            configureImmersiveWindow()
-        }
+        if (!isInPictureInPictureMode) configureImmersiveWindow()
     }
 
     override fun onResume() {
@@ -389,14 +399,14 @@ class PlayerActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         engine.persistCurrentState()
-        if (!isInPictureInPictureMode && !backgroundAudioHandedOff) {
+        if (!isInPictureInPictureMode && !backgroundAudioHandedOff && !engine.state.value.isAudioMode) {
             engine.pause()
         }
     }
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(pipReceiver) }
-        if (!backgroundAudioHandedOff && isFinishing) {
+        if (!backgroundAudioHandedOff && isFinishing && !engine.state.value.isAudioMode) {
             engine.persistCurrentState()
             PlaybackService.stop(this)
             engine.stopPlayback()
@@ -415,6 +425,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_FOLDER_PATH = "extra_folder_path"
         const val EXTRA_FROM_START = "extra_from_start"
+        const val EXTRA_IS_LIVE = "extra_is_live"
         const val EXTRA_SMB_USER = "extra_smb_user"
         const val EXTRA_SMB_PASS = "extra_smb_pass"
         const val EXTRA_PLAYLIST_URIS = "extra_playlist_uris"
@@ -430,6 +441,7 @@ class PlayerActivity : ComponentActivity() {
             title: String,
             folderPath: String = "",
             forceFromStart: Boolean = false,
+            isLive: Boolean = false,
             smbUser: String = "",
             smbPass: String = "",
             playlist: List<Pair<String, String>> = emptyList(),
@@ -438,6 +450,7 @@ class PlayerActivity : ComponentActivity() {
             putExtra(EXTRA_TITLE, title)
             putExtra(EXTRA_FOLDER_PATH, folderPath)
             putExtra(EXTRA_FROM_START, forceFromStart)
+            putExtra(EXTRA_IS_LIVE, isLive)
             putExtra(EXTRA_SMB_USER, smbUser)
             putExtra(EXTRA_SMB_PASS, smbPass)
             if (playlist.isNotEmpty()) {
@@ -457,6 +470,7 @@ private fun PlayerScreen(
     hasPrev: Boolean,
     hasNext: Boolean,
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onTogglePlay: () -> Unit,
@@ -464,9 +478,9 @@ private fun PlayerScreen(
     onSeekTo: (Long, Boolean) -> Unit,
     onCycleDecoder: () -> Unit,
     onSelectDecoder: (DecoderMode) -> Unit,
-    onCycleAspect: () -> Unit,
-    onSelectAspect: (app.veyra.player.engine.AspectMode) -> Unit,
+    onSelectAspect: (AspectMode) -> Unit,
     onResetZoom: () -> Unit,
+    onRetryCurrent: () -> Unit,
     onBrightnessChange: (Float) -> Unit,
     onVolumeChange: (Int) -> Unit,
     onZoomPanChange: (Float, Float, Float) -> Unit,
@@ -487,17 +501,19 @@ private fun PlayerScreen(
     onSurfaceChanged: (Int, Int) -> Unit,
     onDetachSurface: () -> Unit,
 ) {
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     var controlsVisible by remember { mutableStateOf(true) }
+    var showAspectBar by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var showUnlockPill by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf(PlayerSheetType.NONE) }
     var interactionTick by remember { mutableIntStateOf(0) }
     var isDraggingSlider by remember { mutableStateOf(false) }
     var sliderDragFraction by remember { mutableFloatStateOf(0f) }
 
-    // Configure explicit systemGestureExclusionRects on both vertical edges
-    // so MX-style brightness & volume swipes never conflict with system back gestures.
-    // Respects Android's 200dp vertical exclusion cap per edge by centering the rects.
+    // Explicit systemGestureExclusionRects (200dp vertical edge cap respected per side)
     val rootView = LocalView.current
     DisposableEffect(rootView, inPipMode) {
         val listener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
@@ -523,15 +539,13 @@ private fun PlayerScreen(
         onDispose { rootView.removeOnLayoutChangeListener(listener) }
     }
 
-    // Auto-hide controls after 4 seconds while playing
-    LaunchedEffect(controlsVisible, state.isPlaying, activeSheet, isDraggingSlider, interactionTick) {
-        if (controlsVisible && state.isPlaying && activeSheet == PlayerSheetType.NONE && !isDraggingSlider) {
-            delay(4_000L)
+    LaunchedEffect(controlsVisible, state.isPlaying, activeSheet, isDraggingSlider, showOverflowMenu, interactionTick) {
+        if (controlsVisible && state.isPlaying && activeSheet == PlayerSheetType.NONE && !isDraggingSlider && !showOverflowMenu) {
+            delay(4_500L)
             controlsVisible = false
         }
     }
 
-    // Auto-hide unlock pill
     LaunchedEffect(showUnlockPill) {
         if (showUnlockPill) {
             delay(2_800L)
@@ -539,12 +553,8 @@ private fun PlayerScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(VeyraColors.Black),
-    ) {
-        // Dedicated zero-copy SurfaceView for 4K / HDR10 rendering (never TextureView!)
+    Box(modifier = Modifier.fillMaxSize().background(VeyraColors.Black)) {
+        // Dedicated zero-copy SurfaceView (never TextureView!)
         AndroidView(
             factory = { ctx ->
                 FrameLayout(ctx).apply {
@@ -555,29 +565,35 @@ private fun PlayerScreen(
                                 val frame = holder.surfaceFrame
                                 onAttachSurface(holder.surface, frame.width(), frame.height())
                             }
-
                             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                                 onSurfaceChanged(width, height)
                             }
-
                             override fun surfaceDestroyed(holder: SurfaceHolder) {
                                 onDetachSurface()
                             }
                         })
                     }
-                    addView(
-                        surfaceView,
-                        FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                        ),
-                    )
+                    addView(surfaceView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 }
             },
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Gesture layer (disabled in PiP)
+        // Centered subtle music-note placeholder when in audio-only mode
+        if (state.isAudioMode && !inPipMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(120.dp)
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(VeyraColors.AudioBlue.copy(alpha = 0.65f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(56.dp))
+            }
+        }
+
+        // Gesture Overlay
         if (!inPipMode) {
             PlayerGestureOverlay(
                 isLocked = isLocked,
@@ -616,60 +632,73 @@ private fun PlayerScreen(
             )
         }
 
-        // Buffering Spinner
-        if (state.isBuffering && !inPipMode) {
-            CircularProgressIndicator(
-                color = VeyraColors.Cyan,
-                strokeWidth = 3.dp,
-                modifier = Modifier.align(Alignment.Center).size(44.dp),
-            )
+        // Resolving YouTube stream / Buffering indicator
+        if ((state.isBuffering || state.isResolvingStream) && state.errorMessage == null && !inPipMode) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(VeyraColors.GlassBg)
+                    .border(1.dp, VeyraColors.HairlineStrong, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator(color = VeyraColors.Accent, strokeWidth = 2.5.dp, modifier = Modifier.size(34.dp))
+                if (state.isResolvingStream) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(state.resolvingMessage ?: "Resolving stream…", color = VeyraColors.TextPrimary, style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
 
-        // Transient status banner (decoder switches, resume notice, subtitle line jumps)
+        // Transient status banner
         AnimatedVisibility(
             visible = state.statusBanner != null && !inPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 68.dp),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 128.dp),
         ) {
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(VeyraColors.GlassBg)
-                    .border(1.dp, VeyraColors.Cyan.copy(alpha = 0.4f), RoundedCornerShape(999.dp))
+                    .border(1.dp, VeyraColors.HairlineStrong, RoundedCornerShape(999.dp))
                     .padding(horizontal = 16.dp, vertical = 7.dp),
             ) {
-                Text(
-                    text = state.statusBanner.orEmpty(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = VeyraColors.TextPrimary,
-                )
+                Text(state.statusBanner.orEmpty(), style = MaterialTheme.typography.labelMedium, color = VeyraColors.TextPrimary)
             }
         }
 
-        // Error card
+        // Error card with Retry & SW fallback
         state.errorMessage?.let { err ->
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(32.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .padding(28.dp)
+                    .clip(RoundedCornerShape(20.dp))
                     .background(VeyraColors.GlassBg)
-                    .border(1.dp, VeyraColors.Rose.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                    .padding(20.dp),
+                    .border(1.dp, VeyraColors.Rose.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                    .padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("Playback Error", color = VeyraColors.Rose, style = MaterialTheme.typography.titleMedium)
                 Text(err, color = VeyraColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = VeyraColors.CyanMuted,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onSelectDecoder(DecoderMode.SW) },
-                ) {
-                    Text("Retry in SW Mode", color = VeyraColors.Cyan, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = VeyraColors.Accent,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(onClick = onRetryCurrent),
+                    ) {
+                        Text("Retry", color = VeyraColors.OnAccent, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = VeyraColors.Surface2,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, VeyraColors.Hairline, RoundedCornerShape(999.dp)).clickable { onSelectDecoder(DecoderMode.SW) },
+                    ) {
+                        Text("SW Mode", color = VeyraColors.TextPrimary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
                 }
             }
         }
@@ -679,16 +708,13 @@ private fun PlayerScreen(
             visible = isLocked && showUnlockPill && !inPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .displayCutoutPadding()
-                .padding(24.dp),
+            modifier = Modifier.align(Alignment.TopStart).displayCutoutPadding().padding(24.dp),
         ) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(VeyraColors.GlassBg)
-                    .border(1.dp, VeyraColors.Rose.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                    .border(1.dp, VeyraColors.HairlineStrong, RoundedCornerShape(999.dp))
                     .clickable {
                         isLocked = false
                         showUnlockPill = false
@@ -698,241 +724,261 @@ private fun PlayerScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(Icons.Rounded.LockOpen, contentDescription = "Unlock", tint = VeyraColors.Rose, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.LockOpen, contentDescription = "Unlock", tint = VeyraColors.Accent, modifier = Modifier.size(18.dp))
                 Text("Unlock", color = VeyraColors.TextPrimary, style = MaterialTheme.typography.labelMedium)
             }
         }
 
-        // Main OLED Translucent Player Controls Overlay
+        // BitStream Floating Player Controls Overlay (matching main-player mockups!)
         AnimatedVisibility(
             visible = controlsVisible && !isLocked && !inPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                // Top Scrim + Bar
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(listOf(Color(0xD9000000), Color.Transparent))
-                        )
-                        .displayCutoutPadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .displayCutoutPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                // Top Cluster: Floating rounded title bar + quick action pills row
+                Column(
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
-                    }
-                    Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                        Text(
-                            text = state.mediaTitle.ifBlank { "Veyra" },
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (state.videoWidth > 0 && state.videoHeight > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(VeyraColors.FloatingBar)
+                            .border(1.dp, VeyraColors.Hairline, RoundedCornerShape(20.dp))
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                        Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
                             Text(
-                                text = "${state.videoWidth}×${state.videoHeight}" +
-                                    (if (state.fps > 0) " · ${"%.0f".format(state.fps)}fps" else "") +
-                                    (if (state.volume > 100) " · BOOST ${state.volume}%" else ""),
-                                color = if (state.volume > 100) VeyraColors.Amber else VeyraColors.TextSecondary,
-                                style = MaterialTheme.typography.labelSmall,
+                                text = state.mediaTitle.ifBlank { "BitStream" },
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val metaLine = buildPlayerMetaLine(state)
+                            if (metaLine.isNotBlank()) {
+                                Text(
+                                    text = metaLine,
+                                    color = if (state.volume > 100) VeyraColors.Amber else VeyraColors.TextSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = Color.White)
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                                containerColor = VeyraColors.Surface2,
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Decoder: ${state.decoderMode.badge} (tap to cycle)") },
+                                    onClick = { showOverflowMenu = false; onCycleDecoder() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Stats & stream info") },
+                                    onClick = { showOverflowMenu = false; activeSheet = PlayerSheetType.INFO },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Rotate screen") },
+                                    onClick = { showOverflowMenu = false; onToggleRotation() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Settings") },
+                                    onClick = { showOverflowMenu = false; onOpenSettings() },
+                                )
+                            }
+                        }
+                    }
+
+                    // Row of floating quick-action pills: Audio | Subs | 1.0x | PiP | Headphones
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        QuickPill(Icons.Rounded.MusicNote, "Audio") { activeSheet = PlayerSheetType.AUDIO }
+                        QuickPill(Icons.Rounded.ClosedCaption, "Subs") { activeSheet = PlayerSheetType.SUBTITLES }
+                        QuickPill(Icons.Rounded.Speed, "${"%.1f".format(state.playbackSpeed)}×") { activeSheet = PlayerSheetType.SPEED }
+                        if (!state.isAudioMode) {
+                            QuickPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip)
+                        }
+                        if (prefs.backgroundAudioEnabled) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(VeyraColors.FloatingBar)
+                                    .border(1.dp, VeyraColors.Hairline, CircleShape)
+                                    .clickable(onClick = onEnterBackgroundAudio),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Headphones, contentDescription = "Background audio", tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Cluster: Floating aspect ratio bar + seek/transport dock
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (showAspectBar && !state.isAudioMode) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = if (isLandscape) Alignment.CenterEnd else Alignment.Center,
+                        ) {
+                            AspectRatioBar(
+                                selected = state.aspectMode,
+                                onSelect = {
+                                    interactionTick++
+                                    onSelectAspect(it)
+                                },
+                                modifier = if (isLandscape) Modifier else Modifier.fillMaxWidth(),
                             )
                         }
                     }
 
-                    // Instant HW / HW+ / SW Decoder Toggle Pill
-                    val decAccent = when (state.decoderMode) {
-                        DecoderMode.HW -> VeyraColors.Cyan
-                        DecoderMode.HW_PLUS -> VeyraColors.Emerald
-                        DecoderMode.SW -> VeyraColors.Amber
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = decAccent.copy(alpha = 0.16f),
+                    // Floating Seek / Transport Dock
+                    Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, decAccent.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                            .clickable {
-                                interactionTick++
-                                onCycleDecoder()
-                            },
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(VeyraColors.FloatingBar)
+                            .border(1.dp, VeyraColors.Hairline, RoundedCornerShape(24.dp))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
-                        Text(
-                            text = state.decoderMode.badge,
-                            color = decAccent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    IconButton(onClick = { activeSheet = PlayerSheetType.INFO }) {
-                        Icon(Icons.Rounded.Info, contentDescription = "Info", tint = Color.White)
-                    }
-                    IconButton(onClick = onToggleRotation) {
-                        Icon(Icons.Rounded.ScreenRotation, contentDescription = "Rotate", tint = Color.White)
-                    }
-                }
+                        val dur = state.durationMs.coerceAtLeast(1L)
+                        val shownFraction = if (isDraggingSlider) sliderDragFraction else (state.positionMs.toFloat() / dur).coerceIn(0f, 1f)
+                        val shownPosMs = if (isDraggingSlider) (sliderDragFraction * dur).toLong() else state.positionMs
 
-                // Right-side Quick Feature Rail (Audio, Subtitles, Speed, PiP, Background Audio)
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .displayCutoutPadding()
-                        .padding(end = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    RailPill(Icons.Rounded.Audiotrack, "Audio") { activeSheet = PlayerSheetType.AUDIO }
-                    RailPill(
-                        Icons.Rounded.Subtitles,
-                        "Subs",
-                        accent = if (state.activeSubtitleTrackId >= 0) VeyraColors.Cyan else Color.White,
-                    ) { activeSheet = PlayerSheetType.SUBTITLES }
-                    RailPill(
-                        Icons.Rounded.Speed,
-                        "${"%.1f".format(state.playbackSpeed)}×",
-                        accent = if (kotlin.math.abs(state.playbackSpeed - 1f) > 0.02f) VeyraColors.Amber else Color.White,
-                    ) { activeSheet = PlayerSheetType.SPEED }
-                    if (prefs.backgroundAudioEnabled) {
-                        RailPill(Icons.Rounded.Headphones, "BG", onClick = onEnterBackgroundAudio)
-                    }
-                    RailPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip)
-                }
-
-                // Bottom Scrim + Seekbar + Transport Bar
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))
-                        )
-                        .displayCutoutPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    val dur = state.durationMs.coerceAtLeast(1L)
-                    val shownFraction = if (isDraggingSlider) sliderDragFraction else (state.positionMs.toFloat() / dur).coerceIn(0f, 1f)
-                    val shownPosMs = if (isDraggingSlider) (sliderDragFraction * dur).toLong() else state.positionMs
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = formatMs(shownPosMs),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                        Slider(
-                            value = shownFraction,
-                            onValueChange = {
-                                isDraggingSlider = true
-                                sliderDragFraction = it
-                                interactionTick++
-                            },
-                            onValueChangeFinished = {
-                                val target = (sliderDragFraction * dur).toLong()
-                                onSeekTo(target, true)
-                                isDraggingSlider = false
-                            },
-                            colors = SliderDefaults.colors(
-                                thumbColor = VeyraColors.Cyan,
-                                activeTrackColor = VeyraColors.Cyan,
-                                inactiveTrackColor = Color(0x4DFFFFFF),
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 10.dp),
-                        )
-                        Text(
-                            text = formatMs(state.durationMs),
-                            color = VeyraColors.TextSecondary,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        IconButton(onClick = {
-                            isLocked = true
-                            showUnlockPill = true
-                            controlsVisible = false
-                        }) {
-                            Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = Color.White)
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            IconButton(onClick = onPrev, enabled = hasPrev) {
-                                Icon(
-                                    Icons.Rounded.SkipPrevious,
-                                    contentDescription = "Previous",
-                                    tint = if (hasPrev) Color.White else VeyraColors.TextTertiary,
+                        if (isLandscape) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (state.isLiveStream) "LIVE" else formatMs(shownPosMs),
+                                    color = if (state.isLiveStream) VeyraColors.LiveRed else Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
                                 )
-                            }
-                            IconButton(onClick = {
-                                interactionTick++
-                                onSeekBy(-prefs.seekStepSeconds * 1000L)
-                            }) {
-                                Icon(Icons.Rounded.Replay10, contentDescription = "Rewind", tint = Color.White, modifier = Modifier.size(28.dp))
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = VeyraColors.Cyan,
-                                modifier = Modifier
-                                    .size(54.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
+                                Slider(
+                                    value = if (state.isLiveStream) 1f else shownFraction,
+                                    enabled = !state.isLiveStream,
+                                    onValueChange = {
+                                        isDraggingSlider = true
+                                        sliderDragFraction = it
                                         interactionTick++
-                                        onTogglePlay()
                                     },
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = "Play/Pause",
-                                        tint = Color(0xFF00141A),
-                                        modifier = Modifier.size(32.dp),
-                                    )
-                                }
-                            }
-                            IconButton(onClick = {
-                                interactionTick++
-                                onSeekBy(prefs.seekStepSeconds * 1000L)
-                            }) {
-                                Icon(Icons.Rounded.Forward10, contentDescription = "Forward", tint = Color.White, modifier = Modifier.size(28.dp))
-                            }
-                            IconButton(onClick = onNext, enabled = hasNext) {
-                                Icon(
-                                    Icons.Rounded.SkipNext,
-                                    contentDescription = "Next",
-                                    tint = if (hasNext) Color.White else VeyraColors.TextTertiary,
+                                    onValueChangeFinished = {
+                                        onSeekTo((sliderDragFraction * dur).toLong(), true)
+                                        isDraggingSlider = false
+                                    },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = VeyraColors.Accent,
+                                        activeTrackColor = VeyraColors.Accent,
+                                        inactiveTrackColor = Color(0x4DFFFFFF),
+                                    ),
+                                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                                )
+                                Text(
+                                    text = if (state.isLiveStream) "LIVE" else formatMs(state.durationMs),
+                                    color = VeyraColors.TextSecondary,
+                                    style = MaterialTheme.typography.labelMedium,
                                 )
                             }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0x40FFFFFF))
-                                .clickable {
-                                    interactionTick++
-                                    onCycleAspect()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                IconButton(onClick = { isLocked = true; showUnlockPill = true; controlsVisible = false }) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = Color.White)
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(Icons.Rounded.AspectRatio, contentDescription = "Aspect", tint = Color.White, modifier = Modifier.size(16.dp))
-                            Text(state.aspectMode.label, color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                TransportCluster(
+                                    isPlaying = state.isPlaying,
+                                    hasPrev = hasPrev,
+                                    hasNext = hasNext,
+                                    seekStepSec = prefs.seekStepSeconds,
+                                    onPrev = onPrev,
+                                    onRewind = { interactionTick++; onSeekBy(-prefs.seekStepSeconds * 1000L) },
+                                    onTogglePlay = { interactionTick++; onTogglePlay() },
+                                    onForward = { interactionTick++; onSeekBy(prefs.seekStepSeconds * 1000L) },
+                                    onNext = onNext,
+                                )
+                                FitTogglePill(label = state.aspectMode.label, onClick = { showAspectBar = !showAspectBar; interactionTick++ })
+                            }
+                        } else {
+                            // Portrait dock (exact match to media_1797873593757_00085b89.jpg)
+                            Slider(
+                                value = if (state.isLiveStream) 1f else shownFraction,
+                                enabled = !state.isLiveStream,
+                                onValueChange = {
+                                    isDraggingSlider = true
+                                    sliderDragFraction = it
+                                    interactionTick++
+                                },
+                                onValueChangeFinished = {
+                                    onSeekTo((sliderDragFraction * dur).toLong(), true)
+                                    isDraggingSlider = false
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = VeyraColors.Accent,
+                                    activeTrackColor = VeyraColors.Accent,
+                                    inactiveTrackColor = Color(0x4DFFFFFF),
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (state.isLiveStream) "LIVE" else formatMs(shownPosMs),
+                                    color = if (state.isLiveStream) VeyraColors.LiveRed else Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    IconButton(onClick = { isLocked = true; showUnlockPill = true; controlsVisible = false }) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = Color.White, modifier = Modifier.size(20.dp))
+                                    }
+                                    FitTogglePill(label = state.aspectMode.label, onClick = { showAspectBar = !showAspectBar; interactionTick++ })
+                                }
+                                Text(
+                                    text = if (state.isLiveStream) "LIVE" else formatMs(state.durationMs),
+                                    color = VeyraColors.TextSecondary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                TransportCluster(
+                                    isPlaying = state.isPlaying,
+                                    hasPrev = hasPrev,
+                                    hasNext = hasNext,
+                                    seekStepSec = prefs.seekStepSeconds,
+                                    onPrev = onPrev,
+                                    onRewind = { interactionTick++; onSeekBy(-prefs.seekStepSeconds * 1000L) },
+                                    onTogglePlay = { interactionTick++; onTogglePlay() },
+                                    onForward = { interactionTick++; onSeekBy(prefs.seekStepSeconds * 1000L) },
+                                    onNext = onNext,
+                                )
+                            }
                         }
                     }
                 }
@@ -940,60 +986,145 @@ private fun PlayerScreen(
         }
     }
 
-    // Bottom sheets
     when (activeSheet) {
-        PlayerSheetType.AUDIO -> AudioTrackSheet(
-            state = state,
-            onSelectAudio = onSelectAudio,
-            onAudioDelayChange = onAudioDelayChange,
-            onDismiss = { activeSheet = PlayerSheetType.NONE },
-        )
-        PlayerSheetType.SUBTITLES -> SubtitleSheet(
-            state = state,
-            onSelectPrimary = onSelectSub,
-            onSelectSecondary = onSelectSecondarySub,
-            onPickExternal = onPickExternalSub,
-            onDelayChange = onSubDelayChange,
-            onScaleChange = onSubScaleChange,
-            onPosYChange = onSubPosChange,
-            onJumpLine = onJumpSubLine,
-            onDismiss = { activeSheet = PlayerSheetType.NONE },
-        )
-        PlayerSheetType.SPEED -> SpeedSheet(
-            speed = state.playbackSpeed,
-            onSpeedChange = { onSpeedChange(it, false) },
-            onDismiss = { activeSheet = PlayerSheetType.NONE },
-        )
-        PlayerSheetType.INFO -> DecoderAndInfoSheet(
-            state = state,
-            onSelectDecoder = onSelectDecoder,
-            onSelectAspect = onSelectAspect,
-            onResetZoom = onResetZoom,
-            onDismiss = { activeSheet = PlayerSheetType.NONE },
-        )
+        PlayerSheetType.AUDIO -> AudioTrackSheet(state, onSelectAudio, onAudioDelayChange) { activeSheet = PlayerSheetType.NONE }
+        PlayerSheetType.SUBTITLES -> SubtitleSheet(state, onSelectSub, onSelectSecondarySub, onPickExternalSub, onSubDelayChange, onSubScaleChange, onSubPosChange, onJumpSubLine) { activeSheet = PlayerSheetType.NONE }
+        PlayerSheetType.SPEED -> SpeedSheet(state.playbackSpeed, { onSpeedChange(it, false) }) { activeSheet = PlayerSheetType.NONE }
+        PlayerSheetType.INFO -> DecoderAndInfoSheet(state, onSelectDecoder, onSelectAspect, onResetZoom) { activeSheet = PlayerSheetType.NONE }
         PlayerSheetType.NONE -> Unit
     }
 }
 
+private fun buildPlayerMetaLine(state: PlayerState): String {
+    if (state.isLiveStream) return "LIVE · ${state.decoderMode.badge}"
+    if (state.isAudioMode) return state.mediaSubtitle.ifBlank { state.audioCodec.uppercase() }
+    val parts = mutableListOf<String>()
+    if (state.videoWidth >= 3600 || state.videoHeight >= 2000) parts += "4K"
+    else if (state.videoHeight > 0) parts += "${state.videoHeight}p"
+    if (state.audioCodec.isNotBlank()) parts += state.audioCodec.uppercase()
+    if (state.volume > 100) parts += "BOOST ${state.volume}%"
+    parts += state.decoderMode.badge
+    return parts.joinToString(" · ")
+}
+
 @Composable
-private fun RailPill(
+private fun QuickPill(
     icon: ImageVector,
     label: String,
-    accent: Color = Color.White,
     onClick: () -> Unit,
 ) {
-    Column(
+    Row(
         modifier = Modifier
-            .width(52.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x99080B10))
-            .border(0.75.dp, VeyraColors.Hairline, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(999.dp))
+            .background(VeyraColors.FloatingBar)
+            .border(1.dp, VeyraColors.Hairline, RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 7.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.height(2.dp))
-        Text(label, color = accent, style = MaterialTheme.typography.labelSmall)
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun AspectRatioBar(
+    selected: AspectMode,
+    onSelect: (AspectMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val options = listOf(
+        Triple(AspectMode.FIT, Icons.Rounded.FitScreen, "Fit"),
+        Triple(AspectMode.STRETCH, Icons.Rounded.OpenWith, "Stretch"),
+        Triple(AspectMode.FILL, Icons.Rounded.CropFree, "Fill"),
+        Triple(AspectMode.RATIO_16_9, Icons.Rounded.CropLandscape, "16:9"),
+        Triple(AspectMode.RATIO_4_3, Icons.Rounded.CropSquare, "4:3"),
+    )
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(VeyraColors.FloatingBar)
+            .border(1.dp, VeyraColors.Hairline, RoundedCornerShape(20.dp))
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEach { (mode, icon, label) ->
+            val isActive = selected == mode
+            Column(
+                modifier = Modifier
+                    .width(if (modifier == Modifier) 68.dp else 64.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isActive) VeyraColors.Accent else Color.Transparent)
+                    .clickable { onSelect(mode) }
+                    .padding(vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(icon, contentDescription = label, tint = if (isActive) VeyraColors.OnAccent else Color.White, modifier = Modifier.size(20.dp))
+                Text(label, color = if (isActive) VeyraColors.OnAccent else Color.White, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FitTogglePill(label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0x28FFFFFF))
+            .border(0.75.dp, VeyraColors.Hairline, RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(Icons.Rounded.AspectRatio, contentDescription = "Aspect mode", tint = Color.White, modifier = Modifier.size(16.dp))
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun TransportCluster(
+    isPlaying: Boolean,
+    hasPrev: Boolean,
+    hasNext: Boolean,
+    seekStepSec: Int,
+    onPrev: () -> Unit,
+    onRewind: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onForward: () -> Unit,
+    onNext: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        IconButton(onClick = onPrev, enabled = hasPrev) {
+            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = if (hasPrev) Color.White else VeyraColors.TextTertiary, modifier = Modifier.size(26.dp))
+        }
+        IconButton(onClick = onRewind) {
+            Icon(Icons.Rounded.Replay10, contentDescription = "-${seekStepSec}s", tint = Color.White, modifier = Modifier.size(28.dp))
+        }
+        Surface(
+            shape = CircleShape,
+            color = VeyraColors.Accent,
+            modifier = Modifier.size(58.dp).clip(CircleShape).clickable(onClick = onTogglePlay),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = "Play/Pause",
+                    tint = VeyraColors.OnAccent,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+        }
+        IconButton(onClick = onForward) {
+            Icon(Icons.Rounded.Forward10, contentDescription = "+${seekStepSec}s", tint = Color.White, modifier = Modifier.size(28.dp))
+        }
+        IconButton(onClick = onNext, enabled = hasNext) {
+            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = if (hasNext) Color.White else VeyraColors.TextTertiary, modifier = Modifier.size(26.dp))
+        }
     }
 }

@@ -19,6 +19,7 @@ data class VideoItem(
     val isCompleted: Boolean = false,
     val playCount: Int = 0,
     val lastPlayedAt: Long = 0L,
+    val isHidden: Boolean = false,
 ) {
     val progressFraction: Float
         get() = if (durationMs > 0L && resumePositionMs > 0L) {
@@ -47,15 +48,39 @@ data class VideoItem(
         }
 }
 
-data class VideoFolder(
+data class AudioItem(
+    val id: Long,
+    val uri: String,
+    val filePath: String,
+    val title: String,
+    val displayName: String,
+    val artist: String = "",
+    val album: String = "",
+    val folderPath: String,
+    val folderName: String,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val dateModifiedSec: Long,
+    val isHidden: Boolean = false,
+)
+
+data class MediaFolder(
     val path: String,
     val name: String,
     val videos: List<VideoItem>,
+    val audios: List<AudioItem>,
 ) {
-    val count: Int get() = videos.size
-    val totalSizeBytes: Long get() = videos.sumOf { it.sizeBytes }
-    val newCount: Int get() = videos.count { it.isNew }
-    val latestModifiedSec: Long get() = videos.maxOfOrNull { it.dateModifiedSec } ?: 0L
+    val videoCount: Int get() = videos.size
+    val audioCount: Int get() = audios.size
+    val totalSizeBytes: Long get() = videos.sumOf { it.sizeBytes } + audios.sumOf { it.sizeBytes }
+    val newVideoCount: Int get() = videos.count { it.isNew }
+    val latestModifiedSec: Long
+        get() = maxOf(
+            videos.maxOfOrNull { it.dateModifiedSec } ?: 0L,
+            audios.maxOfOrNull { it.dateModifiedSec } ?: 0L,
+        )
+    val hasVideos: Boolean get() = videos.isNotEmpty()
+    val hasAudios: Boolean get() = audios.isNotEmpty()
 }
 
 enum class SortOrder(val label: String) {
@@ -65,7 +90,14 @@ enum class SortOrder(val label: String) {
     DURATION_DESC("Duration"),
 }
 
+enum class AudioSortOrder(val label: String) {
+    RECENT("Recent"),
+    NAME("Name"),
+    DURATION("Duration"),
+}
+
 enum class StreamProtocol(val label: String) {
+    YOUTUBE("YouTube"),
     HTTP("HTTP"),
     HLS("HLS"),
     DASH("DASH"),
@@ -78,6 +110,7 @@ enum class StreamProtocol(val label: String) {
         fun detect(url: String): StreamProtocol {
             val lower = url.trim().lowercase()
             return when {
+                lower.contains("youtube.com/") || lower.contains("youtu.be/") -> YOUTUBE
                 lower.startsWith("smb://") -> SMB
                 lower.startsWith("dav://") || lower.startsWith("davs://") -> WEBDAV
                 lower.startsWith("rtsp://") || lower.startsWith("rtsps://") -> RTSP
@@ -87,4 +120,15 @@ enum class StreamProtocol(val label: String) {
             }
         }
     }
+}
+
+enum class ChannelCategory(val label: String, val playlistUrl: String?) {
+    ALL("All", null),
+    SPORTS("Sports", "https://iptv-org.github.io/iptv/categories/sports.m3u"),
+    NEWS("News", "https://iptv-org.github.io/iptv/categories/news.m3u"),
+    MOVIES("Movies", "https://iptv-org.github.io/iptv/categories/movies.m3u"),
+    MUSIC("Music", "https://iptv-org.github.io/iptv/categories/music.m3u"),
+    ENTERTAINMENT("Entertainment", "https://iptv-org.github.io/iptv/categories/entertainment.m3u"),
+    LIVE("Live", null),
+    CUSTOM("Custom", null),
 }

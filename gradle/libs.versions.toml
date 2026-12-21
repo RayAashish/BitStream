@@ -15,6 +15,10 @@ koin = "4.1.1"
 libmpv = "1.0.0"
 jcifs = "2.1.10"
 slf4j = "1.7.36"
+coil = "2.7.0"
+okhttp = "4.12.0"
+newpipeExtractor = "v0.27.1"
+desugarJdk = "2.1.5"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -45,6 +49,11 @@ koin-androidx-compose = { group = "io.insert-koin", name = "koin-androidx-compos
 dev-jdtech-libmpv = { group = "dev.jdtech.mpv", name = "libmpv", version.ref = "libmpv" }
 jcifs-ng = { group = "eu.agno3.jcifs", name = "jcifs-ng", version.ref = "jcifs" }
 slf4j-nop = { group = "org.slf4j", name = "slf4j-nop", version.ref = "slf4j" }
+
+coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+newpipe-extractor = { group = "com.github.TeamNewPipe", name = "NewPipeExtractor", version.ref = "newpipeExtractor" }
+desugar-jdk-libs-nio = { group = "com.android.tools", name = "desugar_jdk_libs_nio", version.ref = "desugarJdk" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

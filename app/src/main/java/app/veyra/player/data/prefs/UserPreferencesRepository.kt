@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.veyra.player.data.model.AudioSortOrder
 import app.veyra.player.data.model.SortOrder
 import app.veyra.player.engine.DecoderMode
 import kotlinx.coroutines.flow.Flow
@@ -29,9 +30,13 @@ data class UserPreferences(
     val defaultSubtitlePosY: Int = 95,
     val rememberBrightness: Boolean = true,
     val lastBrightness: Float = -1f,
-    val sortOrder: SortOrder = SortOrder.DATE_DESC,
+    val sortOrder: SortOrder = SortOrder.NAME_ASC,
+    val audioSortOrder: AudioSortOrder = AudioSortOrder.RECENT,
     val gridView: Boolean = false,
     val pureBlackOled: Boolean = true,
+    val showAudioTab: Boolean = true,
+    val showChannelsTab: Boolean = true,
+    val scanHiddenFolders: Boolean = false,
     val lastLibraryScanMs: Long = 0L,
 )
 
@@ -50,8 +55,12 @@ class UserPreferencesRepository(private val context: Context) {
         val REMEMBER_BRIGHTNESS = booleanPreferencesKey("remember_brightness")
         val LAST_BRIGHTNESS = floatPreferencesKey("last_brightness")
         val SORT_ORDER = stringPreferencesKey("sort_order")
+        val AUDIO_SORT_ORDER = stringPreferencesKey("audio_sort_order")
         val GRID_VIEW = booleanPreferencesKey("grid_view")
         val PURE_BLACK = booleanPreferencesKey("pure_black_oled")
+        val SHOW_AUDIO_TAB = booleanPreferencesKey("show_audio_tab")
+        val SHOW_CHANNELS_TAB = booleanPreferencesKey("show_channels_tab")
+        val SCAN_HIDDEN = booleanPreferencesKey("scan_hidden_folders")
         val LAST_SCAN = stringPreferencesKey("last_scan_ms")
     }
 
@@ -69,9 +78,13 @@ class UserPreferencesRepository(private val context: Context) {
             defaultSubtitlePosY = p[Keys.SUB_POS_Y] ?: 95,
             rememberBrightness = p[Keys.REMEMBER_BRIGHTNESS] ?: true,
             lastBrightness = p[Keys.LAST_BRIGHTNESS] ?: -1f,
-            sortOrder = p[Keys.SORT_ORDER]?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() } ?: SortOrder.DATE_DESC,
+            sortOrder = p[Keys.SORT_ORDER]?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() } ?: SortOrder.NAME_ASC,
+            audioSortOrder = p[Keys.AUDIO_SORT_ORDER]?.let { runCatching { AudioSortOrder.valueOf(it) }.getOrNull() } ?: AudioSortOrder.RECENT,
             gridView = p[Keys.GRID_VIEW] ?: false,
             pureBlackOled = p[Keys.PURE_BLACK] ?: true,
+            showAudioTab = p[Keys.SHOW_AUDIO_TAB] ?: true,
+            showChannelsTab = p[Keys.SHOW_CHANNELS_TAB] ?: true,
+            scanHiddenFolders = p[Keys.SCAN_HIDDEN] ?: false,
             lastLibraryScanMs = p[Keys.LAST_SCAN]?.toLongOrNull() ?: 0L,
         )
     }
@@ -128,12 +141,28 @@ class UserPreferencesRepository(private val context: Context) {
         context.veyraDataStore.edit { it[Keys.SORT_ORDER] = order.name }
     }
 
+    suspend fun setAudioSortOrder(order: AudioSortOrder) {
+        context.veyraDataStore.edit { it[Keys.AUDIO_SORT_ORDER] = order.name }
+    }
+
     suspend fun setGridView(grid: Boolean) {
         context.veyraDataStore.edit { it[Keys.GRID_VIEW] = grid }
     }
 
     suspend fun setPureBlackOled(enabled: Boolean) {
         context.veyraDataStore.edit { it[Keys.PURE_BLACK] = enabled }
+    }
+
+    suspend fun setShowAudioTab(enabled: Boolean) {
+        context.veyraDataStore.edit { it[Keys.SHOW_AUDIO_TAB] = enabled }
+    }
+
+    suspend fun setShowChannelsTab(enabled: Boolean) {
+        context.veyraDataStore.edit { it[Keys.SHOW_CHANNELS_TAB] = enabled }
+    }
+
+    suspend fun setScanHiddenFolders(enabled: Boolean) {
+        context.veyraDataStore.edit { it[Keys.SCAN_HIDDEN] = enabled }
     }
 
     suspend fun setLastLibraryScanMs(timeMs: Long) {

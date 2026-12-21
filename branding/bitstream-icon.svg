@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <defs>
+    <radialGradient id="bsBg" cx="50%" cy="42%" r="68%">
+      <stop offset="0%" stop-color="#1E232B" />
+      <stop offset="100%" stop-color="#111419" />
+    </radialGradient>
+  </defs>
+  <rect width="108" height="108" rx="24" fill="url(#bsBg)" />
+  <!-- Column 0: 7 white pixel squares -->
+  <g fill="#FFFFFF">
+    <rect x="40.0" y="25.0" width="6.8" height="6.8" rx="1.6" />
+    <rect x="40.0" y="33.5" width="6.8" height="6.8" rx="1.6" />
+    <rect x="40.0" y="42.0" width="6.8" height="6.8" rx="1.6" />
+    <rect x="40.0" y="50.5" width="6.8" height="6.8" rx="1.6" />
+    <rect x="40.0" y="59.0" width="6.8" height="6.8" rx="1.6" />
+    <rect x="40.0" y="67.5" width="6.8" height="6.8" rx="1.6" />
+    <rect x="40.0" y="76.0" width="6.8" height="6.8" rx="1.6" />
+  </g>
+  <!-- Column 1: 5 light silver squares -->
+  <g fill="#CBD1DA">
+    <rect x="48.5" y="33.5" width="6.8" height="6.8" rx="1.6" />
+    <rect x="48.5" y="42.0" width="6.8" height="6.8" rx="1.6" />
+    <rect x="48.5" y="50.5" width="6.8" height="6.8" rx="1.6" />
+    <rect x="48.5" y="59.0" width="6.8" height="6.8" rx="1.6" />
+    <rect x="48.5" y="67.5" width="6.8" height="6.8" rx="1.6" />
+  </g>
+  <!-- Column 2: 3 mid slate squares -->
+  <g fill="#9198A4">
+    <rect x="57.0" y="42.0" width="6.8" height="6.8" rx="1.6" />
+    <rect x="57.0" y="50.5" width="6.8" height="6.8" rx="1.6" />
+    <rect x="57.0" y="59.0" width="6.8" height="6.8" rx="1.6" />
+  </g>
+  <!-- Column 3: 1 dark slate square -->
+  <g fill="#5E6572">
+    <rect x="65.5" y="50.5" width="6.8" height="6.8" rx="1.6" />
+  </g>
+</svg>

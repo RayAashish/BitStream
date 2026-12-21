@@ -21,6 +21,25 @@
 -dontwarn javax.servlet.**
 -dontwarn java.beans.**
 
+# NewPipeExtractor + Rhino JS engine + Protobuf + jsoup
+-keep class org.schabi.newpipe.** { *; }
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.** { *; }
+-keep class com.grack.nanojson.** { *; }
+-keep class org.jsoup.** { *; }
+-keep class com.google.protobuf.** { *; }
+-dontwarn org.mozilla.**
+-dontwarn org.jsoup.**
+-dontwarn javax.annotation.**
+-dontwarn javax.script.**
+-dontwarn java.lang.management.**
+
+# OkHttp & Coil
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+
 # Kotlin Coroutines & Koin
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
 -dontwarn kotlinx.coroutines.**

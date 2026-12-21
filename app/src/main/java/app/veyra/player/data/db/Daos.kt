@@ -48,3 +48,36 @@ interface NetworkStreamDao {
     @Query("DELETE FROM network_streams WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
+
+@Dao
+interface ChannelDao {
+    @Query("SELECT * FROM channels ORDER BY name ASC")
+    fun observeAll(): Flow<List<ChannelEntity>>
+
+    @Query("SELECT COUNT(*) FROM channels")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(channels: List<ChannelEntity>)
+
+    @Query("DELETE FROM channels WHERE sourceId = :sourceId")
+    suspend fun deleteBySource(sourceId: String)
+
+    @Query("DELETE FROM channels")
+    suspend fun clearAll()
+}
+
+@Dao
+interface CustomPlaylistDao {
+    @Query("SELECT * FROM custom_playlists ORDER BY addedAt DESC")
+    fun observeAll(): Flow<List<CustomPlaylistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(playlist: CustomPlaylistEntity): Long
+
+    @Query("UPDATE custom_playlists SET channelCount = :count WHERE id = :id")
+    suspend fun updateCount(id: Long, count: Int)
+
+    @Query("DELETE FROM custom_playlists WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}

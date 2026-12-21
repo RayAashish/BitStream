@@ -22,8 +22,8 @@ android {
         applicationId = "app.veyra.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10000
-        versionName = "1.0.0"
+        versionCode = 11000
+        versionName = "1.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -73,6 +73,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures {
@@ -112,6 +113,8 @@ kotlin {
 }
 
 dependencies {
+    coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -145,4 +148,8 @@ dependencies {
         exclude(group = "log4j", module = "log4j")
     }
     implementation(libs.slf4j.nop)
+
+    implementation(libs.coil.compose)
+    implementation(libs.okhttp)
+    implementation(libs.newpipe.extractor)
 }

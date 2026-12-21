@@ -282,13 +282,13 @@ fun DecoderAndInfoSheet(
                 DecoderMode.entries.forEach { mode ->
                     val selected = state.decoderMode == mode
                     val accent = when (mode) {
-                        DecoderMode.HW -> VeyraColors.Cyan
+                        DecoderMode.HW -> VeyraColors.Accent
                         DecoderMode.HW_PLUS -> VeyraColors.Emerald
                         DecoderMode.SW -> VeyraColors.Amber
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (selected) accent.copy(alpha = 0.16f) else VeyraColors.Surface2,
+                        color = if (selected) accent.copy(alpha = if (mode == DecoderMode.HW) 1f else 0.16f) else VeyraColors.Surface2,
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
@@ -296,8 +296,16 @@ fun DecoderAndInfoSheet(
                             .clickable { onSelectDecoder(mode) },
                     ) {
                         Column(modifier = Modifier.padding(vertical = 10.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(mode.badge, color = if (selected) accent else VeyraColors.TextPrimary, fontWeight = FontWeight.Bold)
-                            Text(mode.mpvHwdec, style = MaterialTheme.typography.labelSmall, color = VeyraColors.TextTertiary)
+                            Text(
+                                mode.badge,
+                                color = if (selected && mode == DecoderMode.HW) VeyraColors.OnAccent else if (selected) accent else VeyraColors.TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                mode.mpvHwdec,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected && mode == DecoderMode.HW) VeyraColors.OnAccent.copy(alpha = 0.7f) else VeyraColors.TextTertiary,
+                            )
                         }
                     }
                 }
@@ -309,15 +317,15 @@ fun DecoderAndInfoSheet(
                     val selected = state.aspectMode == mode
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (selected) VeyraColors.CyanMuted else VeyraColors.Surface2,
+                        color = if (selected) VeyraColors.Accent else VeyraColors.Surface2,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, if (selected) VeyraColors.Cyan else VeyraColors.Hairline, RoundedCornerShape(10.dp))
+                            .border(1.dp, if (selected) VeyraColors.Accent else VeyraColors.Hairline, RoundedCornerShape(10.dp))
                             .clickable { onSelectAspect(mode) },
                     ) {
                         Text(
                             mode.label,
-                            color = if (selected) VeyraColors.Cyan else VeyraColors.TextPrimary,
+                            color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary,
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         )
@@ -346,7 +354,7 @@ fun DecoderAndInfoSheet(
             if (kotlin.math.abs(state.zoomScale - 1.0f) > 0.03f) {
                 Button(
                     onClick = onResetZoom,
-                    colors = ButtonDefaults.buttonColors(containerColor = VeyraColors.Cyan, contentColor = Color(0xFF00141A)),
+                    colors = ButtonDefaults.buttonColors(containerColor = VeyraColors.Accent, contentColor = VeyraColors.OnAccent),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Reset Zoom & Pan", fontWeight = FontWeight.SemiBold)
