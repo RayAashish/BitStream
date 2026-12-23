@@ -6,7 +6,7 @@
 - **v1.0.0** — Completed (`6efbf0a`)
 - **v1.1.0** — Completed (`47855c2`)
 - **v1.2.0** — Completed (`96ad8e8`)
-- **v1.3.0** (Audio leak & black-screen engine fixes, fast streaming startup, Sports hub, Light/Dark/System themes, `#FF9933` slim seekbar, 3D transport buttons, folder sort & grid/row fixes, Folders grid view, mini-player swipe-down/up/skip & player swipe gestures, orange-coral B+Play logo, defaults OFF migration) — Built & Verified (publishing release)
+- **v1.3.0** (Audio leak & black-screen engine fixes, fast streaming startup, Sports hub, Light/Dark/System themes, `#FF9933` slim seekbar, 3D transport buttons, folder sort & grid/row fixes, Folders grid view, mini-player swipe-down/up/skip & player swipe gestures, orange-coral B+Play logo, defaults OFF migration) — Completed & Released
 
 ## 2. File Map & Key Entry Points
 - Build / Config / Branding:
@@ -49,4 +49,4 @@
   - `BitStream-v1.3.0-armeabi-v7a.apk`: `27,913,829` bytes (26.6 MB)
 - **Repository**: https://github.com/RayAashish/BitStream
 - **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.3.0/BitStream-v1.3.0-arm64-v8a.apk
-- **Release Commit**: _updating after push_
+- **Release Commit**: `930d1a9` (tag `v1.3.0`)
