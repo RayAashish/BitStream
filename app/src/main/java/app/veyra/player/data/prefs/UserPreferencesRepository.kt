@@ -13,6 +13,7 @@ import app.veyra.player.data.model.AudioSortOrder
 import app.veyra.player.data.model.ScreenOrientationMode
 import app.veyra.player.data.model.SortOrder
 import app.veyra.player.engine.DecoderMode
+import app.veyra.player.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -25,7 +26,7 @@ data class UserPreferences(
     val doubleTapSeekEnabled: Boolean = true,
     val defaultPlaybackSpeed: Float = 1.0f,
     val allowVolumeBoost: Boolean = true,
-    val backgroundAudioEnabled: Boolean = true,
+    val backgroundAudioEnabled: Boolean = false,
     val autoResumeEnabled: Boolean = true,
     val defaultSubtitleScale: Float = 1.0f,
     val defaultSubtitlePosY: Int = 95,
@@ -34,10 +35,13 @@ data class UserPreferences(
     val sortOrder: SortOrder = SortOrder.NAME_ASC,
     val audioSortOrder: AudioSortOrder = AudioSortOrder.RECENT,
     val gridView: Boolean = false,
+    val folderGridView: Boolean = false,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
     val pureBlackOled: Boolean = true,
     val showAudioTab: Boolean = true,
-    val showChannelsTab: Boolean = true,
-    val showRadioTab: Boolean = true,
+    val showChannelsTab: Boolean = false,
+    val showRadioTab: Boolean = false,
+    val showSportsTab: Boolean = false,
     val scanHiddenFolders: Boolean = false,
     val playerOrientationMode: ScreenOrientationMode = ScreenOrientationMode.AUTO_ROTATION,
     val preferredAudioLanguage: String = "auto",
@@ -46,6 +50,7 @@ data class UserPreferences(
 
 class UserPreferencesRepository(private val context: Context) {
     private object Keys {
+        val SCHEMA_VERSION = intPreferencesKey("prefs_schema_version")
         val DEFAULT_DECODER = stringPreferencesKey("default_decoder")
         val AUTO_FALLBACK = booleanPreferencesKey("auto_fallback")
         val SEEK_STEP = intPreferencesKey("seek_step_sec")
@@ -61,10 +66,13 @@ class UserPreferencesRepository(private val context: Context) {
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val AUDIO_SORT_ORDER = stringPreferencesKey("audio_sort_order")
         val GRID_VIEW = booleanPreferencesKey("grid_view")
+        val FOLDER_GRID_VIEW = booleanPreferencesKey("folder_grid_view")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val PURE_BLACK = booleanPreferencesKey("pure_black_oled")
         val SHOW_AUDIO_TAB = booleanPreferencesKey("show_audio_tab")
         val SHOW_CHANNELS_TAB = booleanPreferencesKey("show_channels_tab")
         val SHOW_RADIO_TAB = booleanPreferencesKey("show_radio_tab")
+        val SHOW_SPORTS_TAB = booleanPreferencesKey("show_sports_tab")
         val SCAN_HIDDEN = booleanPreferencesKey("scan_hidden_folders")
         val ORIENTATION_MODE = stringPreferencesKey("player_orientation_mode")
         val PREFERRED_AUDIO_LANG = stringPreferencesKey("preferred_audio_lang")
@@ -79,7 +87,7 @@ class UserPreferencesRepository(private val context: Context) {
             doubleTapSeekEnabled = p[Keys.DOUBLE_TAP_SEEK] ?: true,
             defaultPlaybackSpeed = p[Keys.DEFAULT_SPEED] ?: 1.0f,
             allowVolumeBoost = p[Keys.ALLOW_BOOST] ?: true,
-            backgroundAudioEnabled = p[Keys.BG_AUDIO] ?: true,
+            backgroundAudioEnabled = p[Keys.BG_AUDIO] ?: false,
             autoResumeEnabled = p[Keys.AUTO_RESUME] ?: true,
             defaultSubtitleScale = p[Keys.SUB_SCALE] ?: 1.0f,
             defaultSubtitlePosY = p[Keys.SUB_POS_Y] ?: 95,
@@ -88,15 +96,34 @@ class UserPreferencesRepository(private val context: Context) {
             sortOrder = p[Keys.SORT_ORDER]?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() } ?: SortOrder.NAME_ASC,
             audioSortOrder = p[Keys.AUDIO_SORT_ORDER]?.let { runCatching { AudioSortOrder.valueOf(it) }.getOrNull() } ?: AudioSortOrder.RECENT,
             gridView = p[Keys.GRID_VIEW] ?: false,
+            folderGridView = p[Keys.FOLDER_GRID_VIEW] ?: false,
+            themeMode = AppThemeMode.fromStored(p[Keys.THEME_MODE]),
             pureBlackOled = p[Keys.PURE_BLACK] ?: true,
             showAudioTab = p[Keys.SHOW_AUDIO_TAB] ?: true,
-            showChannelsTab = p[Keys.SHOW_CHANNELS_TAB] ?: true,
-            showRadioTab = p[Keys.SHOW_RADIO_TAB] ?: true,
+            showChannelsTab = p[Keys.SHOW_CHANNELS_TAB] ?: false,
+            showRadioTab = p[Keys.SHOW_RADIO_TAB] ?: false,
+            showSportsTab = p[Keys.SHOW_SPORTS_TAB] ?: false,
             scanHiddenFolders = p[Keys.SCAN_HIDDEN] ?: false,
             playerOrientationMode = ScreenOrientationMode.fromStored(p[Keys.ORIENTATION_MODE]),
             preferredAudioLanguage = p[Keys.PREFERRED_AUDIO_LANG] ?: "auto",
             lastLibraryScanMs = p[Keys.LAST_SCAN]?.toLongOrNull() ?: 0L,
         )
+    }
+
+    /**
+     * One-time migration on v1.3.0 upgrade so background audio, TV channels, radio,
+     * and sports default to OFF cleanly while remaining user-toggleable afterwards.
+     */
+    suspend fun ensureDefaultsMigrated() {
+        context.veyraDataStore.edit { p ->
+            if ((p[Keys.SCHEMA_VERSION] ?: 0) < 13000) {
+                p[Keys.BG_AUDIO] = false
+                p[Keys.SHOW_CHANNELS_TAB] = false
+                p[Keys.SHOW_RADIO_TAB] = false
+                p[Keys.SHOW_SPORTS_TAB] = false
+                p[Keys.SCHEMA_VERSION] = 13000
+            }
+        }
     }
 
     suspend fun setDefaultDecoder(mode: DecoderMode) { context.veyraDataStore.edit { it[Keys.DEFAULT_DECODER] = mode.name } }
@@ -114,10 +141,13 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setSortOrder(order: SortOrder) { context.veyraDataStore.edit { it[Keys.SORT_ORDER] = order.name } }
     suspend fun setAudioSortOrder(order: AudioSortOrder) { context.veyraDataStore.edit { it[Keys.AUDIO_SORT_ORDER] = order.name } }
     suspend fun setGridView(grid: Boolean) { context.veyraDataStore.edit { it[Keys.GRID_VIEW] = grid } }
+    suspend fun setFolderGridView(grid: Boolean) { context.veyraDataStore.edit { it[Keys.FOLDER_GRID_VIEW] = grid } }
+    suspend fun setThemeMode(mode: AppThemeMode) { context.veyraDataStore.edit { it[Keys.THEME_MODE] = mode.name } }
     suspend fun setPureBlackOled(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.PURE_BLACK] = enabled } }
     suspend fun setShowAudioTab(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.SHOW_AUDIO_TAB] = enabled } }
     suspend fun setShowChannelsTab(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.SHOW_CHANNELS_TAB] = enabled } }
     suspend fun setShowRadioTab(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.SHOW_RADIO_TAB] = enabled } }
+    suspend fun setShowSportsTab(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.SHOW_SPORTS_TAB] = enabled } }
     suspend fun setScanHiddenFolders(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.SCAN_HIDDEN] = enabled } }
     suspend fun setPlayerOrientationMode(mode: ScreenOrientationMode) { context.veyraDataStore.edit { it[Keys.ORIENTATION_MODE] = mode.name } }
     suspend fun setPreferredAudioLanguage(code: String) { context.veyraDataStore.edit { it[Keys.PREFERRED_AUDIO_LANG] = code } }

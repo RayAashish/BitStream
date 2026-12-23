@@ -12,6 +12,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +23,7 @@ import app.veyra.player.ui.library.LibraryScreen
 import app.veyra.player.ui.library.LibraryViewModel
 import app.veyra.player.ui.player.PlayerActivity
 import app.veyra.player.ui.settings.SettingsActivity
+import app.veyra.player.ui.theme.AppThemeMode
 import app.veyra.player.ui.theme.VeyraTheme
 import app.veyra.player.ui.trash.RecycleBinActivity
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -65,7 +68,17 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefs by libraryViewModel.prefs.collectAsState()
-            VeyraTheme(pureBlack = prefs.pureBlackOled) {
+            val systemDark = isSystemInDarkTheme()
+            val isDark = when (prefs.themeMode) {
+                AppThemeMode.DARK -> true
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.SYSTEM -> systemDark
+            }
+            LaunchedEffect(isDark) {
+                val style = if (isDark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            VeyraTheme(pureBlack = prefs.pureBlackOled, themeMode = prefs.themeMode) {
                 LibraryScreen(
                     viewModel = libraryViewModel,
                     hasStoragePermission = hasStoragePermission,

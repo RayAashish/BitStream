@@ -2,6 +2,7 @@ package app.veyra.player.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,10 +13,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /**
- * Inverted BitStream Pixel Play mark: solid crisp white (#FFFFFF) rounded squircle
- * with dark obsidian-to-slate pixel squares forming a right-pointing play triangle.
+ * Official BitStream v1.3.0 logo: solid white rounded squircle with warm
+ * orange-to-coral-to-blush pixel 'B' + Play triangle.
  */
 @Composable
 fun BitStreamLogoMark(
@@ -24,35 +26,30 @@ fun BitStreamLogoMark(
 ) {
     val content: @Composable () -> Unit = {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val pitch = minOf(w, h) * 0.102f
-            val dot = pitch * 0.80f
-            val radius = dot * 0.24f
+            val sx = size.width / 108f
+            val sy = size.height / 108f
+            val dotW = 5.2f * sx
+            val dotH = 5.2f * sy
+            val r = CornerRadius(1.25f * minOf(sx, sy), 1.25f * minOf(sx, sy))
 
-            val totalH = 6f * pitch + dot
-            val totalW = 3f * pitch + dot
-            val startX = (w - totalW) * 0.54f
-            val startY = (h - totalH) * 0.5f
-
-            val columns = listOf(
-                Triple(0, 0..6, Color(0xFF0B0E14)),
-                Triple(1, 1..5, Color(0xFF303846)),
-                Triple(2, 2..4, Color(0xFF647082)),
-                Triple(3, 3..3, Color(0xFF9AA4B2)),
-            )
-            columns.forEach { (col, rows, color) ->
-                val x = startX + col * pitch
-                rows.forEach { row ->
-                    val y = startY + row * pitch
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(x, y),
-                        size = Size(dot, dot),
-                        cornerRadius = CornerRadius(radius, radius),
-                    )
-                }
+            fun px(x: Float, y: Float, c: Color) {
+                drawRoundRect(c, Offset(x * sx, y * sy), Size(dotW, dotH), r)
             }
+
+            // Pixel 'B'
+            val ys = listOf(32.2f, 38.6f, 45.0f, 51.4f, 57.8f, 64.2f, 70.6f)
+            ys.forEach { px(24.8f, it, Color(0xFFFF981A)) }
+            listOf(32.2f, 51.4f, 70.6f).forEach {
+                px(31.2f, it, Color(0xFFFF8720))
+                px(37.6f, it, Color(0xFFFF7529))
+            }
+            listOf(38.6f, 45.0f, 57.8f, 64.2f).forEach { px(44.0f, it, Color(0xFFFC6436)) }
+
+            // Pixel Play Triangle
+            ys.forEach { px(57.6f, it, Color(0xFFF65B4B)) }
+            listOf(38.6f, 45.0f, 51.4f, 57.8f, 64.2f).forEach { px(64.0f, it, Color(0xFFF87870)) }
+            listOf(45.0f, 51.4f, 57.8f).forEach { px(70.4f, it, Color(0xFFFB9996)) }
+            px(76.8f, 51.4f, Color(0xFFFDBDBE))
         }
     }
 
@@ -60,7 +57,8 @@ fun BitStreamLogoMark(
         Box(
             modifier = modifier
                 .clip(RoundedCornerShape(26))
-                .background(Color(0xFFFFFFFF)),
+                .background(Color(0xFFFFFFFF))
+                .border(0.75.dp, Color(0x22000000), RoundedCornerShape(26)),
         ) {
             content()
         }

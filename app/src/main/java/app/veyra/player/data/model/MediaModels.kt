@@ -164,5 +164,36 @@ enum class MediaItemType(val label: String) {
     AUDIO("AUDIO"),
     TV("TV"),
     RADIO("RADIO"),
+    SPORT("SPORT"),
     STREAM("STREAM"),
 }
+
+enum class SportFilter(val label: String) {
+    ALL("All"),
+    CRICKET("Cricket"),
+    FOOTBALL("Football"),
+    BASKETBALL("Basketball"),
+    TENNIS("Tennis"),
+    MOTORSPORT("Motorsport"),
+    COMBAT("Combat"),
+}
+
+data class LiveMatchScore(
+    val id: String,
+    val sport: String,
+    val league: String,
+    val title: String,
+    val homeName: String,
+    val homeScore: String,
+    val awayName: String,
+    val awayScore: String,
+    val statusText: String,
+    val isLive: Boolean,
+)
+
+data class SportStreamItem(
+    val url: String,
+    val name: String,
+    val logoUrl: String,
+    val sportTag: String,
+)

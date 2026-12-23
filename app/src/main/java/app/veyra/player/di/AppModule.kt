@@ -8,6 +8,7 @@ import app.veyra.player.data.media.MediaLibraryRepository
 import app.veyra.player.data.media.ThumbnailLoader
 import app.veyra.player.data.prefs.UserPreferencesRepository
 import app.veyra.player.data.radio.RadioRepository
+import app.veyra.player.data.sports.SportsRepository
 import app.veyra.player.data.youtube.YouTubeStreamExtractor
 import app.veyra.player.engine.SmbProxyServer
 import app.veyra.player.engine.VeyraPlayerEngine
@@ -21,9 +22,10 @@ import java.util.concurrent.TimeUnit
 val appModule = module {
     single {
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
@@ -51,9 +53,10 @@ val appModule = module {
     single { YouTubeStreamExtractor(get()) }
     single { ChannelsRepository(get(), get(), get()) }
     single { RadioRepository(get(), get()) }
+    single { SportsRepository(get()) }
 
     single { SmbProxyServer() }
     single { VeyraPlayerEngine(androidContext(), get(), get(), get(), get()) }
 
-    viewModel { LibraryViewModel(androidContext(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { LibraryViewModel(androidContext(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 }

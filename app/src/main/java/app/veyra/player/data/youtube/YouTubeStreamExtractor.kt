@@ -56,6 +56,10 @@ class YouTubeStreamExtractor(
 ) {
     private val initialized = AtomicBoolean(false)
 
+    fun warmup() {
+        ensureInit()
+    }
+
     private fun ensureInit() {
         if (initialized.compareAndSet(false, true)) {
             NewPipe.init(OkHttpNewPipeDownloader(httpClient), Localization.DEFAULT)

@@ -196,7 +196,7 @@ fun SubtitleSheet(
                 value = state.subtitleScale,
                 onValueChange = onScaleChange,
                 valueRange = 0.4f..3.0f,
-                colors = SliderDefaults.colors(thumbColor = VeyraColors.Cyan, activeTrackColor = VeyraColors.Cyan),
+                colors = SliderDefaults.colors(thumbColor = VeyraColors.ProgressOrange, activeTrackColor = VeyraColors.ProgressOrange, inactiveTrackColor = Color(0x3DFFFFFF)),
             )
 
             Text("Vertical Position (${state.subtitlePosY}%)", style = MaterialTheme.typography.titleSmall)
@@ -204,7 +204,7 @@ fun SubtitleSheet(
                 value = state.subtitlePosY.toFloat(),
                 onValueChange = { onPosYChange(it.roundToInt()) },
                 valueRange = 10f..100f,
-                colors = SliderDefaults.colors(thumbColor = VeyraColors.Cyan, activeTrackColor = VeyraColors.Cyan),
+                colors = SliderDefaults.colors(thumbColor = VeyraColors.ProgressOrange, activeTrackColor = VeyraColors.ProgressOrange, inactiveTrackColor = Color(0x3DFFFFFF)),
             )
         }
     }
@@ -238,7 +238,7 @@ fun SpeedSheet(
                 value = speed,
                 onValueChange = { onSpeedChange((it * 20).roundToInt() / 20f) },
                 valueRange = 0.25f..4.0f,
-                colors = SliderDefaults.colors(thumbColor = VeyraColors.Cyan, activeTrackColor = VeyraColors.Cyan),
+                colors = SliderDefaults.colors(thumbColor = VeyraColors.ProgressOrange, activeTrackColor = VeyraColors.ProgressOrange, inactiveTrackColor = Color(0x3DFFFFFF)),
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 presets.forEach { preset ->

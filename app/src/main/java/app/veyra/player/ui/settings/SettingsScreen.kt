@@ -65,6 +65,8 @@ import app.veyra.player.data.model.ScreenOrientationMode
 import app.veyra.player.data.prefs.UserPreferences
 import app.veyra.player.data.prefs.UserPreferencesRepository
 import app.veyra.player.engine.DecoderMode
+import app.veyra.player.ui.theme.AppThemeMode
+import app.veyra.player.ui.theme.LocalBitStreamPalette
 import app.veyra.player.ui.theme.VeyraColors
 import app.veyra.player.ui.trash.RecycleBinActivity
 import kotlinx.coroutines.launch
@@ -85,7 +87,7 @@ fun SettingsScreen(
     var showLanguageDialog by remember { mutableStateOf(false) }
 
     Scaffold(
-        containerColor = if (prefs.pureBlackOled) VeyraColors.Black else VeyraColors.DeepSlate,
+        containerColor = LocalBitStreamPalette.current.background,
         topBar = {
             Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = VeyraColors.TextPrimary) }
@@ -174,12 +176,16 @@ fun SettingsScreen(
                         scope.launch { prefsRepo.setShowAudioTab(it); onLibrarySettingsChanged() }
                     }
                     Spacer(Modifier.height(18.dp))
-                    BitStreamToggleRow("Show Live TV / Channels tab", "Disable to hide Channels and skip IPTV fetching", prefs.showChannelsTab) {
+                    BitStreamToggleRow("Show Live TV / Channels tab", "Off by default — enable to load public IPTV playlists", prefs.showChannelsTab) {
                         scope.launch { prefsRepo.setShowChannelsTab(it) }
                     }
                     Spacer(Modifier.height(18.dp))
-                    BitStreamToggleRow("Show Radio tab", "Disable to hide live radio stations and skip directory fetching", prefs.showRadioTab) {
+                    BitStreamToggleRow("Show Radio tab", "Off by default — enable to load live radio stations", prefs.showRadioTab) {
                         scope.launch { prefsRepo.setShowRadioTab(it) }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    BitStreamToggleRow("Show Live Sports tab", "Off by default — enable for Cricket, Football & NBA scores + feeds", prefs.showSportsTab) {
+                        scope.launch { prefsRepo.setShowSportsTab(it) }
                     }
                     Spacer(Modifier.height(18.dp))
                     BitStreamToggleRow("Scan hidden folders & .nomedia", "Include dot-folders (.hidden) and folders with .nomedia files", prefs.scanHiddenFolders) { enabled ->
@@ -198,19 +204,45 @@ fun SettingsScreen(
                         Text("Default scale", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp))
                         Text("${"%.0f".format(prefs.defaultSubtitleScale * 100)}%", style = MaterialTheme.typography.labelMedium, color = VeyraColors.TextSecondary)
                     }
-                    Slider(value = prefs.defaultSubtitleScale, onValueChange = { scope.launch { prefsRepo.setDefaultSubtitleScale(it) } }, valueRange = 0.5f..2.2f, colors = SliderDefaults.colors(thumbColor = VeyraColors.Accent, activeTrackColor = VeyraColors.Accent, inactiveTrackColor = Color(0x38FFFFFF)))
+                    Slider(value = prefs.defaultSubtitleScale, onValueChange = { scope.launch { prefsRepo.setDefaultSubtitleScale(it) } }, valueRange = 0.5f..2.2f, colors = SliderDefaults.colors(thumbColor = VeyraColors.ProgressOrange, activeTrackColor = VeyraColors.ProgressOrange, inactiveTrackColor = LocalBitStreamPalette.current.progressTrack))
                     Spacer(Modifier.height(6.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Vertical position", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp))
                         Text("${prefs.defaultSubtitlePosY}%", style = MaterialTheme.typography.labelMedium, color = VeyraColors.TextSecondary)
                     }
-                    Slider(value = prefs.defaultSubtitlePosY.toFloat(), onValueChange = { scope.launch { prefsRepo.setDefaultSubtitlePosY(it.toInt()) } }, valueRange = 20f..100f, colors = SliderDefaults.colors(thumbColor = VeyraColors.Accent, activeTrackColor = VeyraColors.Accent, inactiveTrackColor = Color(0x38FFFFFF)))
+                    Slider(value = prefs.defaultSubtitlePosY.toFloat(), onValueChange = { scope.launch { prefsRepo.setDefaultSubtitlePosY(it.toInt()) } }, valueRange = 20f..100f, colors = SliderDefaults.colors(thumbColor = VeyraColors.ProgressOrange, activeTrackColor = VeyraColors.ProgressOrange, inactiveTrackColor = LocalBitStreamPalette.current.progressTrack))
                 }
             }
 
             item {
                 SettingsCard("APPEARANCE & DATA") {
-                    BitStreamToggleRow("Pure black OLED", "True #000000 canvas for maximum contrast and battery savings", prefs.pureBlackOled) { scope.launch { prefsRepo.setPureBlackOled(it) } }
+                    Text("Theme", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp))
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        AppThemeMode.entries.forEach { mode ->
+                            val selected = prefs.themeMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) VeyraColors.Accent else VeyraColors.Surface2,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, if (selected) VeyraColors.Accent else VeyraColors.Hairline, RoundedCornerShape(10.dp))
+                                    .clickable { scope.launch { prefsRepo.setThemeMode(mode) } },
+                            ) {
+                                Text(
+                                    mode.label,
+                                    color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 11.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    BitStreamToggleRow("Pure black OLED", "True #000000 canvas in Dark mode for contrast & battery savings", prefs.pureBlackOled) { scope.launch { prefsRepo.setPureBlackOled(it) } }
                     Spacer(Modifier.height(16.dp))
                     SelectorRow(
                         title = "Recycle Bin",
@@ -232,7 +264,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(6.dp))
                     Text("Engine: mpv 0.41.0 · FFmpeg 8.1 · libplacebo 7.360.1 · libass 0.17.4 · dav1d 1.5.3 · mbedTLS 3.6.6", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary)
                     Spacer(Modifier.height(8.dp))
-                    Text("Licensed under GNU GPL-3.0-or-later. SMBv2/v3 via jcifs-ng loopback proxy. YouTube via NewPipeExtractor + Piped fallback. Free Live TV via iptv-org. Live Radio via Radio Browser API.", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary)
+                    Text("Licensed under GNU GPL-3.0-or-later. SMBv2/v3 via jcifs-ng loopback proxy. YouTube via NewPipeExtractor + Piped fallback. Free Live TV & Sports via iptv-org + ESPN public scoreboards. Live Radio via Radio Browser API.", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary)
                 }
             }
         }

@@ -26,13 +26,20 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +50,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,8 +88,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -99,10 +105,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
@@ -146,7 +158,8 @@ class PlayerActivity : ComponentActivity() {
 
     private var inPipMode by mutableStateOf(false)
     private var backgroundAudioHandedOff = false
-    private var latestBgAudioEnabled = true
+    private var navigatingToSettings = false
+    private var latestBgAudioEnabled = false
     private var playlistUris: ArrayList<String> = arrayListOf()
     private var playlistTitles: ArrayList<String> = arrayListOf()
     private var currentIndex: Int = -1
@@ -216,7 +229,7 @@ class PlayerActivity : ComponentActivity() {
             // Explicit back handling enforcing strict audio isolation
             BackHandler { handleExitPlayer() }
 
-            VeyraTheme(pureBlack = true) {
+            VeyraTheme(pureBlack = true, forceDark = true) {
                 PlayerScreen(
                     state = state,
                     prefs = prefs,
@@ -225,7 +238,10 @@ class PlayerActivity : ComponentActivity() {
                     hasPrev = currentIndex > 0 || state.queueIndex > 0,
                     hasNext = (currentIndex >= 0 && currentIndex < playlistUris.lastIndex) || (state.queueSize > 0 && state.queueIndex < state.queueSize - 1),
                     onBack = ::handleExitPlayer,
-                    onOpenSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                    onOpenSettings = {
+                        navigatingToSettings = true
+                        startActivity(Intent(this, SettingsActivity::class.java))
+                    },
                     onSelectOrientation = { mode ->
                         scope.launch { prefsRepo.setPlayerOrientationMode(mode) }
                         applyOrientation(mode, state.videoWidth, state.videoHeight)
@@ -286,15 +302,15 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /**
-     * Strict Audio Isolation on Back:
-     * - Live TV channels OR when Background Audio is OFF -> ALWAYS stop & release immediately!
+     * Strict Audio Isolation on Back (#4):
+     * - Live TV & Sports channels OR when Background Audio is OFF -> ALWAYS stop & release immediately!
      * - Background Audio ON (Audio / Radio / Video) -> start foreground MediaSession service so
-     *   Home shows the persistent floating mini-player bar with Play/Pause & Close (X).
+     *   Home shows the persistent floating mini-player bar with swipe-down-to-stop & Close (X).
      */
     private fun handleExitPlayer() {
         val st = engine.state.value
-        val isTvLive = st.mediaType == "TV"
-        if (!latestBgAudioEnabled || isTvLive || !st.isPlaying) {
+        val isLiveBroadcast = st.mediaType == "TV" || st.mediaType == "SPORT"
+        if (!latestBgAudioEnabled || isLiveBroadcast || !st.isPlaying) {
             backgroundAudioHandedOff = false
             engine.stopPlayback()
         } else {
@@ -453,6 +469,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         backgroundAudioHandedOff = false
+        navigatingToSettings = false
         engine.syncSystemVolume()
         configureImmersiveWindow()
     }
@@ -461,8 +478,21 @@ class PlayerActivity : ComponentActivity() {
         super.onPause()
         engine.persistCurrentState()
         val st = engine.state.value
-        if (!isInPictureInPictureMode && !backgroundAudioHandedOff && (!latestBgAudioEnabled || st.mediaType == "TV")) {
+        val isLiveBroadcast = st.mediaType == "TV" || st.mediaType == "SPORT"
+        if (!isInPictureInPictureMode && !backgroundAudioHandedOff && !navigatingToSettings && (!latestBgAudioEnabled || isLiveBroadcast)) {
             engine.pause()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val st = engine.state.value
+        val isLiveBroadcast = st.mediaType == "TV" || st.mediaType == "SPORT"
+        if (!isInPictureInPictureMode && !isChangingConfigurations && !navigatingToSettings && !backgroundAudioHandedOff &&
+            (!latestBgAudioEnabled || isLiveBroadcast)
+        ) {
+            // Hard stop so audio never lingers invisibly when leaving via Home/Recents/gestures
+            engine.stopPlayback()
         }
     }
 
@@ -470,7 +500,9 @@ class PlayerActivity : ComponentActivity() {
         runCatching { unregisterReceiver(pipReceiver) }
         if (isFinishing) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            if (!backgroundAudioHandedOff || !latestBgAudioEnabled || engine.state.value.mediaType == "TV") {
+            val st = engine.state.value
+            val isLiveBroadcast = st.mediaType == "TV" || st.mediaType == "SPORT"
+            if (!backgroundAudioHandedOff || !latestBgAudioEnabled || isLiveBroadcast) {
                 engine.stopPlayback()
             }
         }
@@ -577,7 +609,7 @@ private fun PlayerScreen(
     onEnterBackgroundAudio: () -> Unit,
     onAttachSurface: (android.view.Surface, Int, Int) -> Unit,
     onSurfaceChanged: (Int, Int) -> Unit,
-    onDetachSurface: () -> Unit,
+    onDetachSurface: (android.view.Surface) -> Unit,
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -638,7 +670,7 @@ private fun PlayerScreen(
                                 onAttachSurface(holder.surface, f.width(), f.height())
                             }
                             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { onSurfaceChanged(width, height) }
-                            override fun surfaceDestroyed(holder: SurfaceHolder) { onDetachSurface() }
+                            override fun surfaceDestroyed(holder: SurfaceHolder) { onDetachSurface(holder.surface) }
                         })
                     }
                     addView(surfaceView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -723,6 +755,7 @@ private fun PlayerScreen(
                 onSubPosChange = onSubPosChange,
                 onJumpSubLine = onJumpSubLine,
                 onTempSpeedChange = { onSpeedChange(it, false) },
+                onSwipeDownToMinimize = onBack,
             )
         }
 
@@ -731,7 +764,7 @@ private fun PlayerScreen(
                 modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(18.dp)).background(VeyraColors.GlassBg).border(1.dp, VeyraColors.HairlineStrong, RoundedCornerShape(18.dp)).padding(horizontal = 24.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                CircularProgressIndicator(color = VeyraColors.Accent, strokeWidth = 2.5.dp, modifier = Modifier.size(34.dp))
+                CircularProgressIndicator(color = VeyraColors.ProgressOrange, strokeWidth = 2.5.dp, modifier = Modifier.size(34.dp))
                 if (state.isResolvingStream) {
                     Spacer(Modifier.height(10.dp))
                     Text(state.resolvingMessage ?: "Resolving stream…", color = VeyraColors.TextPrimary, style = MaterialTheme.typography.labelMedium)
@@ -879,44 +912,54 @@ private fun PlayerScreen(
                     ) {
                         val dur = state.durationMs.coerceAtLeast(1L)
                         val shownFraction = if (isDraggingSlider) sliderDragFraction else (state.positionMs.toFloat() / dur).coerceIn(0f, 1f)
+                        val bufferedFraction = if (state.durationMs > 0L && state.bufferedMs > 0L) (state.bufferedMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
                         val shownPosMs = if (isDraggingSlider) (sliderDragFraction * dur).toLong() else state.positionMs
 
                         if (isLandscape) {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (state.isLiveStream) "LIVE" else formatMs(shownPosMs), color = if (state.isLiveStream) VeyraColors.LiveRed else Color.White, style = MaterialTheme.typography.labelMedium)
-                                Slider(
-                                    value = if (state.isLiveStream) 1f else shownFraction,
+                                BitStreamSeekBar(
+                                    fraction = if (state.isLiveStream) 1f else shownFraction,
+                                    bufferedFraction = if (state.isLiveStream) 0f else bufferedFraction,
                                     enabled = !state.isLiveStream,
-                                    onValueChange = { isDraggingSlider = true; sliderDragFraction = it; interactionTick++ },
-                                    onValueChangeFinished = { onSeekTo((sliderDragFraction * dur).toLong(), true); isDraggingSlider = false },
-                                    colors = SliderDefaults.colors(thumbColor = VeyraColors.Accent, activeTrackColor = VeyraColors.Accent, inactiveTrackColor = Color(0x4DFFFFFF)),
+                                    isLive = state.isLiveStream,
+                                    onDragStart = { f -> isDraggingSlider = true; sliderDragFraction = f; interactionTick++ },
+                                    onDrag = { f -> sliderDragFraction = f; interactionTick++ },
+                                    onDragEnd = { f -> onSeekTo((f * dur).toLong(), true); isDraggingSlider = false },
                                     modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
                                 )
                                 Text(if (state.isLiveStream) "LIVE" else formatMs(state.durationMs), color = VeyraColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
                             }
+                            Spacer(Modifier.height(6.dp))
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                IconButton(onClick = { isLocked = true; showUnlockPill = true; controlsVisible = false }) { Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = Color.White) }
+                                TactilePill3D(onClick = { isLocked = true; showUnlockPill = true; controlsVisible = false }) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
                                 TransportCluster(state.isPlaying, hasPrev, hasNext, prefs.seekStepSeconds, onPrev, { interactionTick++; onSeekBy(-prefs.seekStepSeconds * 1000L) }, { interactionTick++; onTogglePlay() }, { interactionTick++; onSeekBy(prefs.seekStepSeconds * 1000L) }, onNext)
                                 if (!state.isAudioMode) FitTogglePill(state.aspectMode.label) { showAspectBar = !showAspectBar; interactionTick++ } else Spacer(Modifier.width(48.dp))
                             }
                         } else {
-                            Slider(
-                                value = if (state.isLiveStream) 1f else shownFraction,
+                            BitStreamSeekBar(
+                                fraction = if (state.isLiveStream) 1f else shownFraction,
+                                bufferedFraction = if (state.isLiveStream) 0f else bufferedFraction,
                                 enabled = !state.isLiveStream,
-                                onValueChange = { isDraggingSlider = true; sliderDragFraction = it; interactionTick++ },
-                                onValueChangeFinished = { onSeekTo((sliderDragFraction * dur).toLong(), true); isDraggingSlider = false },
-                                colors = SliderDefaults.colors(thumbColor = VeyraColors.Accent, activeTrackColor = VeyraColors.Accent, inactiveTrackColor = Color(0x4DFFFFFF)),
+                                isLive = state.isLiveStream,
+                                onDragStart = { f -> isDraggingSlider = true; sliderDragFraction = f; interactionTick++ },
+                                onDrag = { f -> sliderDragFraction = f; interactionTick++ },
+                                onDragEnd = { f -> onSeekTo((f * dur).toLong(), true); isDraggingSlider = false },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(if (state.isLiveStream) "LIVE" else formatMs(shownPosMs), color = if (state.isLiveStream) VeyraColors.LiveRed else Color.White, style = MaterialTheme.typography.labelMedium)
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    IconButton(onClick = { isLocked = true; showUnlockPill = true; controlsVisible = false }) { Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = Color.White, modifier = Modifier.size(20.dp)) }
+                                    TactilePill3D(onClick = { isLocked = true; showUnlockPill = true; controlsVisible = false }) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
                                     if (!state.isAudioMode) FitTogglePill(state.aspectMode.label) { showAspectBar = !showAspectBar; interactionTick++ }
                                 }
                                 Text(if (state.isLiveStream) "LIVE" else formatMs(state.durationMs), color = VeyraColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
                             }
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(10.dp))
                             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 TransportCluster(state.isPlaying, hasPrev, hasNext, prefs.seekStepSeconds, onPrev, { interactionTick++; onSeekBy(-prefs.seekStepSeconds * 1000L) }, { interactionTick++; onTogglePlay() }, { interactionTick++; onSeekBy(prefs.seekStepSeconds * 1000L) }, onNext)
                             }
@@ -1007,27 +1050,336 @@ private fun AspectRatioBar(selected: AspectMode, onSelect: (AspectMode) -> Unit,
     }
 }
 
+/**
+ * Slim custom uniform-height progress/seek bar (#10):
+ * - Uniform 4dp track (6dp while dragging) — no oversized Material3 vertical bar thumb!
+ * - High-contrast #FF9933 played fill + buffered segment + sleek circular thumb.
+ */
 @Composable
-private fun FitTogglePill(label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0x28FFFFFF)).border(0.75.dp, VeyraColors.Hairline, RoundedCornerShape(999.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+private fun BitStreamSeekBar(
+    fraction: Float,
+    bufferedFraction: Float,
+    enabled: Boolean,
+    isLive: Boolean,
+    onDragStart: (Float) -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var lastFrac by remember { mutableFloatStateOf(fraction) }
+    val trackHeightDp by animateDpAsState(if (dragging) 6.dp else 4.dp, spring(stiffness = 500f), label = "trackH")
+    val thumbRadiusDp by animateDpAsState(if (dragging) 7.5.dp else 5.5.dp, spring(stiffness = 500f), label = "thumbR")
+
+    Box(
+        modifier = modifier
+            .height(28.dp)
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    val f = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    onDragStart(f)
+                    onDragEnd(f)
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        dragging = true
+                        val f = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        lastFrac = f
+                        onDragStart(f)
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        onDragEnd(lastFrac)
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        onDragEnd(lastFrac)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val f = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        lastFrac = f
+                        onDrag(f)
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.AspectRatio, contentDescription = "Aspect mode", tint = Color.White, modifier = Modifier.size(16.dp))
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+        Canvas(modifier = Modifier.fillMaxWidth().height(20.dp)) {
+            val h = trackHeightDp.toPx()
+            val yTop = (size.height - h) / 2f
+            val radius = CornerRadius(h / 2f, h / 2f)
+            val w = size.width
+
+            // Base track
+            drawRoundRect(
+                color = Color(0x45FFFFFF),
+                topLeft = Offset(0f, yTop),
+                size = Size(w, h),
+                cornerRadius = radius,
+            )
+
+            // Buffered segment
+            val buf = bufferedFraction.coerceIn(0f, 1f)
+            if (buf > 0.005f) {
+                drawRoundRect(
+                    color = Color(0x73FFFFFF),
+                    topLeft = Offset(0f, yTop),
+                    size = Size(w * buf, h),
+                    cornerRadius = radius,
+                )
+            }
+
+            // Active played segment in crisp #FF9933 (or LiveRed when live)
+            val active = fraction.coerceIn(0f, 1f)
+            val activeColor = if (isLive) VeyraColors.LiveRed else VeyraColors.ProgressOrange
+            if (active > 0.001f) {
+                drawRoundRect(
+                    color = activeColor,
+                    topLeft = Offset(0f, yTop),
+                    size = Size(w * active, h),
+                    cornerRadius = radius,
+                )
+            }
+
+            // Sleek circular thumb (same color family, no giant vertical line)
+            if (enabled) {
+                val r = thumbRadiusDp.toPx()
+                val cx = (w * active).coerceIn(r, (w - r).coerceAtLeast(r))
+                val cy = size.height / 2f
+                drawCircle(color = Color(0x66000000), radius = r + 1.5.dp.toPx(), center = Offset(cx, cy + 1.dp.toPx()))
+                drawCircle(color = activeColor, radius = r, center = Offset(cx, cy))
+                drawCircle(color = Color(0xFFFFD8A8), radius = r * 0.42f, center = Offset(cx - r * 0.14f, cy - r * 0.14f))
+            }
+        }
     }
 }
 
 @Composable
-private fun TransportCluster(isPlaying: Boolean, hasPrev: Boolean, hasNext: Boolean, seekStepSec: Int, onPrev: () -> Unit, onRewind: () -> Unit, onTogglePlay: () -> Unit, onForward: () -> Unit, onNext: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        IconButton(onClick = onPrev, enabled = hasPrev) { Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = if (hasPrev) Color.White else VeyraColors.TextTertiary, modifier = Modifier.size(26.dp)) }
-        IconButton(onClick = onRewind) { Icon(Icons.Rounded.Replay10, contentDescription = "-${seekStepSec}s", tint = Color.White, modifier = Modifier.size(28.dp)) }
-        Surface(shape = CircleShape, color = VeyraColors.Accent, modifier = Modifier.size(58.dp).clip(CircleShape).clickable(onClick = onTogglePlay)) {
-            Box(contentAlignment = Alignment.Center) { Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play/Pause", tint = VeyraColors.OnAccent, modifier = Modifier.size(32.dp)) }
+private fun TactilePill3D(onClick: () -> Unit, content: @Composable () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shift by animateDpAsState(if (pressed) 2.dp else 0.dp, spring(stiffness = 650f), label = "pillShift")
+
+    Box(modifier = Modifier.height(36.dp), contentAlignment = Alignment.TopCenter) {
+        Box(
+            modifier = Modifier
+                .padding(top = 3.dp)
+                .size(width = 38.dp, height = 32.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xFF0A0D12)),
+        )
+        Box(
+            modifier = Modifier
+                .offset(y = shift)
+                .shadow(if (pressed) 1.dp else 4.dp, RoundedCornerShape(999.dp), clip = false)
+                .size(width = 38.dp, height = 32.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF39414E), Color(0xFF222730))))
+                .border(0.75.dp, Brush.verticalGradient(listOf(Color(0x55FFFFFF), Color(0x18FFFFFF))), RoundedCornerShape(999.dp))
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    }
+}
+
+@Composable
+private fun FitTogglePill(label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shift by animateDpAsState(if (pressed) 2.dp else 0.dp, spring(stiffness = 650f), label = "fitShift")
+
+    Box(contentAlignment = Alignment.TopCenter) {
+        Row(
+            modifier = Modifier
+                .padding(top = 3.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xFF0A0D12))
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Spacer(Modifier.size(16.dp))
+            Text(label, color = Color.Transparent, style = MaterialTheme.typography.labelMedium)
         }
-        IconButton(onClick = onForward) { Icon(Icons.Rounded.Forward10, contentDescription = "+${seekStepSec}s", tint = Color.White, modifier = Modifier.size(28.dp)) }
-        IconButton(onClick = onNext, enabled = hasNext) { Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = if (hasNext) Color.White else VeyraColors.TextTertiary, modifier = Modifier.size(26.dp)) }
+        Row(
+            modifier = Modifier
+                .offset(y = shift)
+                .shadow(if (pressed) 1.dp else 5.dp, RoundedCornerShape(999.dp), clip = false)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF3B4352), Color(0xFF232833))))
+                .border(0.75.dp, Brush.verticalGradient(listOf(Color(0x55FFFFFF), Color(0x18FFFFFF))), RoundedCornerShape(999.dp))
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Rounded.AspectRatio, contentDescription = "Aspect mode", tint = Color.White, modifier = Modifier.size(16.dp))
+            Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+/**
+ * Tactile 3D-sculpted transport buttons (#11):
+ * - Vertical metallic/gloss gradient sheen, specular top highlight rim, darker lower bevel lip,
+ *   drop shadow, and physical press-down spring dip.
+ */
+@Composable
+private fun TransportCluster(isPlaying: Boolean, hasPrev: Boolean, hasNext: Boolean, seekStepSec: Int, onPrev: () -> Unit, onRewind: () -> Unit, onTogglePlay: () -> Unit, onForward: () -> Unit, onNext: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        TransportButton3D(
+            icon = Icons.Rounded.SkipPrevious,
+            contentDescription = "Previous",
+            enabled = hasPrev,
+            buttonSize = 42.dp,
+            iconSize = 22.dp,
+            onClick = onPrev,
+        )
+        TransportButton3D(
+            icon = Icons.Rounded.Replay10,
+            contentDescription = "-${seekStepSec}s",
+            enabled = true,
+            buttonSize = 46.dp,
+            iconSize = 24.dp,
+            onClick = onRewind,
+        )
+        PrimaryPlayButton3D(isPlaying = isPlaying, onClick = onTogglePlay)
+        TransportButton3D(
+            icon = Icons.Rounded.Forward10,
+            contentDescription = "+${seekStepSec}s",
+            enabled = true,
+            buttonSize = 46.dp,
+            iconSize = 24.dp,
+            onClick = onForward,
+        )
+        TransportButton3D(
+            icon = Icons.Rounded.SkipNext,
+            contentDescription = "Next",
+            enabled = hasNext,
+            buttonSize = 42.dp,
+            iconSize = 22.dp,
+            onClick = onNext,
+        )
+    }
+}
+
+@Composable
+private fun TransportButton3D(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    buttonSize: androidx.compose.ui.unit.Dp,
+    iconSize: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shiftY by animateDpAsState(if (pressed) 3.dp else 0.dp, spring(stiffness = 650f), label = "btnY")
+    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, spring(stiffness = 650f), label = "btnScale")
+
+    Box(
+        modifier = Modifier
+            .size(width = buttonSize, height = buttonSize + 4.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        // Lower 3D bevel base
+        Box(
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .size(buttonSize)
+                .clip(CircleShape)
+                .background(if (enabled) Color(0xFF0A0D12) else Color(0x660A0D12)),
+        )
+        // Raised specular face
+        Box(
+            modifier = Modifier
+                .offset(y = shiftY)
+                .shadow(if (pressed || !enabled) 1.dp else 7.dp, CircleShape, clip = false)
+                .size(buttonSize)
+                .clip(CircleShape)
+                .background(
+                    if (enabled) {
+                        Brush.verticalGradient(listOf(Color(0xFF475060), Color(0xFF282E38), Color(0xFF1A1E26)))
+                    } else {
+                        Brush.verticalGradient(listOf(Color(0xFF232730), Color(0xFF181B22)))
+                    }
+                )
+                .border(
+                    1.dp,
+                    Brush.verticalGradient(listOf(if (enabled) Color(0x66FFFFFF) else Color(0x22FFFFFF), Color(0x14FFFFFF))),
+                    CircleShape,
+                )
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    enabled = enabled,
+                    onClick = onClick,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) Color.White else VeyraColors.TextTertiary,
+                modifier = Modifier.size(iconSize),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrimaryPlayButton3D(
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shiftY by animateDpAsState(if (pressed) 3.5.dp else 0.dp, spring(stiffness = 620f), label = "playY")
+    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, spring(stiffness = 620f), label = "playScale")
+
+    Box(
+        modifier = Modifier
+            .size(width = 64.dp, height = 68.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        // Warm deep 3D lip under Play/Pause orb
+        Box(
+            modifier = Modifier
+                .padding(top = 4.5.dp)
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFB5BAC6)),
+        )
+        Box(
+            modifier = Modifier
+                .offset(y = shiftY)
+                .shadow(if (pressed) 2.dp else 12.dp, CircleShape, ambientColor = Color(0x66FF9933), spotColor = Color(0x66000000))
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF3F5F8), Color(0xFFDCE1EA)))
+                )
+                .border(
+                    1.25.dp,
+                    Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0x33000000))),
+                    CircleShape,
+                )
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = "Play/Pause",
+                tint = Color(0xFF0C0E12),
+                modifier = Modifier.size(34.dp),
+            )
+        }
     }
 }

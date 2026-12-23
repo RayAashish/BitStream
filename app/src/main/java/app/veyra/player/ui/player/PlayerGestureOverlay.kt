@@ -79,6 +79,7 @@ private enum class ActiveDragMode {
     SUB_SWIPE,
     PINCH_VIDEO,
     PINCH_SUB,
+    MINIMIZE,
 }
 
 /**
@@ -86,6 +87,8 @@ private enum class ActiveDragMode {
  * - Left edge vertical swipe = Brightness (0–100%)
  * - Right edge vertical swipe = Volume (0–200% with softvol amber boost)
  * - Horizontal swipe = Fine scrubbing seek with time delta preview
+ * - Swipe down from top 18% = Minimize / Exit player (#12)
+ * - Two-finger quick tap = Play/Pause toggle (#12)
  * - Double-tap left/center/right = -step / Play-Pause / +step
  * - Pinch-to-zoom & pan video inside libmpv shader (keeps subtitles razor-sharp)
  * - Subtitle zone (bottom 26%): pinch = resize, vertical drag = move, horizontal swipe = prev/next line
@@ -120,6 +123,7 @@ fun PlayerGestureOverlay(
     onSubPosChange: (Int) -> Unit,
     onJumpSubLine: (Boolean) -> Unit,
     onTempSpeedChange: (Float) -> Unit,
+    onSwipeDownToMinimize: () -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
 
@@ -197,6 +201,7 @@ fun PlayerGestureOverlay(
 
                     val downX = down.position.x
                     val downY = down.position.y
+                    val inTopMinimizeBand = downY <= viewH * 0.18f
                     val inSubZone = hasSubRef && downY >= viewH * 0.74f
                     val inLeftSide = downX < viewW * 0.42f
                     val inRightSide = downX > viewW * 0.58f
@@ -215,6 +220,8 @@ fun PlayerGestureOverlay(
                     var totalDx = 0f
                     var totalDy = 0f
                     var movedPastSlop = false
+                    var sawTwoFingers = false
+                    var multiTouchZoomed = false
                     var longPressTriggered = false
                     var savedSpeed = speedRef
                     var latestSeekTarget = startPos
@@ -240,35 +247,38 @@ fun PlayerGestureOverlay(
                         if (pressed.isEmpty()) break
 
                         if (pressed.size >= 2) {
+                            sawTwoFingers = true
                             movedPastSlop = true
-                            if (dragMode == ActiveDragMode.UNDECIDED) {
-                                val avgY = pressed.map { it.position.y }.average().toFloat()
-                                dragMode = if (hasSubRef && avgY >= viewH * 0.70f) {
-                                    ActiveDragMode.PINCH_SUB
-                                } else {
-                                    ActiveDragMode.PINCH_VIDEO
-                                }
-                            }
                             val zoomFactor = event.calculateZoom()
                             val pan = event.calculatePan()
-
-                            if (dragMode == ActiveDragMode.PINCH_SUB) {
-                                startSubScale = (startSubScale * zoomFactor).coerceIn(0.4f, 3.0f)
-                                hudSubScale = startSubScale
-                                activeHud = ActiveGestureHud.SUB_SCALE
-                                onSubScaleChange(startSubScale)
-                            } else {
-                                startZoom = (startZoom * zoomFactor).coerceIn(0.5f, 4.0f)
-                                if (startZoom > 1.02f) {
-                                    startPanX = (startPanX + pan.x / viewW).coerceIn(-1f, 1f)
-                                    startPanY = (startPanY + pan.y / viewH).coerceIn(-1f, 1f)
-                                } else {
-                                    startPanX = 0f
-                                    startPanY = 0f
+                            if (abs(zoomFactor - 1f) > 0.015f || pan.getDistance() > slop * 0.8f) {
+                                multiTouchZoomed = true
+                                if (dragMode == ActiveDragMode.UNDECIDED) {
+                                    val avgY = pressed.map { it.position.y }.average().toFloat()
+                                    dragMode = if (hasSubRef && avgY >= viewH * 0.70f) {
+                                        ActiveDragMode.PINCH_SUB
+                                    } else {
+                                        ActiveDragMode.PINCH_VIDEO
+                                    }
                                 }
-                                hudZoom = startZoom
-                                activeHud = ActiveGestureHud.ZOOM
-                                onZoomPanChange(startZoom, startPanX, startPanY)
+                                if (dragMode == ActiveDragMode.PINCH_SUB) {
+                                    startSubScale = (startSubScale * zoomFactor).coerceIn(0.4f, 3.0f)
+                                    hudSubScale = startSubScale
+                                    activeHud = ActiveGestureHud.SUB_SCALE
+                                    onSubScaleChange(startSubScale)
+                                } else {
+                                    startZoom = (startZoom * zoomFactor).coerceIn(0.5f, 4.0f)
+                                    if (startZoom > 1.02f) {
+                                        startPanX = (startPanX + pan.x / viewW).coerceIn(-1f, 1f)
+                                        startPanY = (startPanY + pan.y / viewH).coerceIn(-1f, 1f)
+                                    } else {
+                                        startPanX = 0f
+                                        startPanY = 0f
+                                    }
+                                    hudZoom = startZoom
+                                    activeHud = ActiveGestureHud.ZOOM
+                                    onZoomPanChange(startZoom, startPanX, startPanY)
+                                }
                             }
                             event.changes.forEach { if (it.positionChanged()) it.consume() }
                             continue
@@ -285,6 +295,7 @@ fun PlayerGestureOverlay(
                             movedPastSlop = true
                             val horizontal = abs(totalDx) > abs(totalDy) * 1.15f
                             dragMode = when {
+                                inTopMinimizeBand && !horizontal && totalDy > slop * 1.6f -> ActiveDragMode.MINIMIZE
                                 inSubZone && horizontal -> ActiveDragMode.SUB_SWIPE
                                 inSubZone && !horizontal -> ActiveDragMode.SUB_POS
                                 horizontal -> ActiveDragMode.SEEK
@@ -331,6 +342,9 @@ fun PlayerGestureOverlay(
                             ActiveDragMode.SUB_SWIPE -> {
                                 change.consume()
                             }
+                            ActiveDragMode.MINIMIZE -> {
+                                change.consume()
+                            }
                             else -> Unit
                         }
                     }
@@ -342,7 +356,21 @@ fun PlayerGestureOverlay(
                         return@awaitEachGesture
                     }
 
+                    // Two-finger quick tap -> Play/Pause toggle (#12)
+                    if (sawTwoFingers && !multiTouchZoomed && System.currentTimeMillis() - downTime < 340L) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDoubleTapCenter()
+                        activeHud = ActiveGestureHud.NONE
+                        return@awaitEachGesture
+                    }
+
                     when (dragMode) {
+                        ActiveDragMode.MINIMIZE -> {
+                            if (totalDy > viewH * 0.14f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSwipeDownToMinimize()
+                            }
+                        }
                         ActiveDragMode.SEEK -> {
                             onSeekTo(latestSeekTarget, false)
                         }
@@ -451,7 +479,7 @@ fun PlayerGestureOverlay(
             ) {
                 Text(
                     text = formatDeltaMs(hudSeekDeltaMs),
-                    color = VeyraColors.Cyan,
+                    color = VeyraColors.ProgressOrange,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
@@ -516,7 +544,7 @@ fun PlayerGestureOverlay(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (!forward) {
-                        Icon(Icons.Rounded.FastRewind, contentDescription = null, tint = VeyraColors.Cyan)
+                        Icon(Icons.Rounded.FastRewind, contentDescription = null, tint = VeyraColors.ProgressOrange)
                     }
                     Text(
                         text = if (forward) "+${seconds}s" else "-${seconds}s",
@@ -524,7 +552,7 @@ fun PlayerGestureOverlay(
                         style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                     )
                     if (forward) {
-                        Icon(Icons.Rounded.FastForward, contentDescription = null, tint = VeyraColors.Cyan)
+                        Icon(Icons.Rounded.FastForward, contentDescription = null, tint = VeyraColors.ProgressOrange)
                     }
                 }
             }

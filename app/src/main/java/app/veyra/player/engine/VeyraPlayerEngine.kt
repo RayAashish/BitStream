@@ -36,10 +36,14 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /**
- * Single Global Playback Engine & Strict Audio Isolation Coordinator for BitStream.
- * Every new media load increments `sessionGeneration`, synchronously stops/resets the previous
- * source (preventing ANY overlapping audio between Live TV / Radio / Video / Audio / Streams),
- * cancels stale async extractions, and applies VLC-style auto-detected audio language selection.
+ * Bulletproof Single-Session Global Playback Engine for BitStream v1.3.0:
+ * - Fixes #4 (zombie background audio): strict sessionGeneration + pause/mute/stop/playlist-clear
+ *   + abandon audio focus + stop PlaybackService + keep-open=no.
+ * - Fixes #5 (black screen with sound): tracks `attachedNativeSurface` identity so dying
+ *   PlayerActivity A can never detach B's Surface, never leaks `NewGlobalRef(surface)` inside
+ *   libmpv's render.cpp, waits up to 500ms for Surface before loadfile, and rebinds vid/vo cleanly.
+ * - Fixes #7 (slow startup / heavy buffering): low-latency FFmpeg probesize/analyzeduration,
+ *   cache-pause-initial=no, reconnect flags, stream-buffer-size=512KiB.
  */
 class VeyraPlayerEngine(
     private val appContext: Context,
@@ -62,7 +66,13 @@ class VeyraPlayerEngine(
     private val isInitialized = AtomicBoolean(false)
     private val sessionGeneration = AtomicLong(0L)
 
+    @Volatile
     private var activeSurface: Surface? = null
+    private var activeSurfaceWidth = 0
+    private var activeSurfaceHeight = 0
+    // Only accessed on engineDispatcher to guarantee nativeAttach/Detach pairing
+    private var attachedNativeSurface: Surface? = null
+
     private var activePfd: ParcelFileDescriptor? = null
 
     private var bannerClearJob: Job? = null
@@ -136,16 +146,26 @@ class VeyraPlayerEngine(
         instance.setOptionString("sub-pos", initialSubPos.toString())
         instance.setOptionString("blend-subtitles", "no")
 
+        // Low-latency, fast-starting streaming cache & reconnect settings (#7)
         instance.setOptionString("cache", "yes")
-        instance.setOptionString("demuxer-max-bytes", "64MiB")
-        instance.setOptionString("demuxer-max-back-bytes", "16MiB")
+        instance.setOptionString("cache-pause-initial", "no")
+        instance.setOptionString("cache-pause", "yes")
+        instance.setOptionString("cache-pause-wait", "0.6")
+        instance.setOptionString("cache-secs", "8")
+        instance.setOptionString("demuxer-readahead-secs", "10")
+        instance.setOptionString("demuxer-max-bytes", "24MiB")
+        instance.setOptionString("demuxer-max-back-bytes", "8MiB")
         instance.setOptionString("demuxer-seekable-cache", "yes")
-        instance.setOptionString("network-timeout", "18")
-        instance.setOptionString("keep-open", "yes")
+        instance.setOptionString("demuxer-lavf-probesize", "262144")
+        instance.setOptionString("demuxer-lavf-analyzeduration", "1.2")
+        instance.setOptionString("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=3")
+        instance.setOptionString("stream-buffer-size", "512KiB")
+        instance.setOptionString("network-timeout", "10")
+        instance.setOptionString("keep-open", "no")
         instance.setOptionString("idle", "yes")
         instance.setOptionString("save-position-on-quit", "no")
         instance.setOptionString("speed", initialSpeed.toString())
-        instance.setOptionString("user-agent", "BitStream/1.2.0 Android")
+        instance.setOptionString("user-agent", "BitStream/1.3.0 Android")
 
         instance.init()
         instance.addObserver(this)
@@ -174,10 +194,9 @@ class VeyraPlayerEngine(
         mpv = instance
         isInitialized.set(true)
 
-        activeSurface?.let { surface ->
-            if (surface.isValid && !_state.value.isAudioMode) {
-                instance.attachSurface(surface)
-                instance.setPropertyString("vo", "gpu")
+        activeSurface?.let { s ->
+            if (s.isValid && !_state.value.isAudioMode) {
+                attachNativeSurfaceLocked(instance, s, activeSurfaceWidth, activeSurfaceHeight)
             }
         }
 
@@ -193,35 +212,64 @@ class VeyraPlayerEngine(
         }
     }
 
+    private fun attachNativeSurfaceLocked(instance: MPVLib, surface: Surface, width: Int, height: Int) {
+        if (!surface.isValid) return
+        // Avoid libmpv-android render.cpp GlobalRef overwrite/black-screen bug!
+        if (attachedNativeSurface != null && attachedNativeSurface !== surface) {
+            runCatching { instance.setPropertyString("vo", "null") }
+            runCatching { instance.detachSurface() }
+            attachedNativeSurface = null
+        }
+        if (attachedNativeSurface !== surface) {
+            runCatching { instance.attachSurface(surface) }
+            attachedNativeSurface = surface
+        }
+        if (width > 0 && height > 0) {
+            runCatching { instance.setPropertyString("android-surface-size", "${width}x${height}") }
+        }
+        if (!_state.value.isAudioMode) {
+            runCatching { instance.setPropertyString("vo", "gpu") }
+            runCatching { instance.setPropertyString("vid", "auto") }
+            if (_state.value.hasMedia && _state.value.positionMs > 0L) {
+                // Force immediate keyframe re-render on newly attached SurfaceView
+                runCatching { instance.command(arrayOf("seek", "0", "relative+keyframes")) }
+            }
+        }
+    }
+
     fun attachSurface(surface: Surface, width: Int = 0, height: Int = 0) {
         activeSurface = surface
+        activeSurfaceWidth = width
+        activeSurfaceHeight = height
         engineScope.launch {
             if (!isInitialized.get()) initInternal()
             val instance = mpv ?: return@launch
-            if (!surface.isValid) return@launch
-            instance.attachSurface(surface)
-            if (width > 0 && height > 0) {
-                instance.setPropertyString("android-surface-size", "${width}x${height}")
-            }
-            if (!_state.value.isAudioMode) {
-                instance.setPropertyString("vo", "gpu")
-            }
+            attachNativeSurfaceLocked(instance, surface, width, height)
         }
     }
 
     fun onSurfaceChanged(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
+        activeSurfaceWidth = width
+        activeSurfaceHeight = height
         engineScope.launch {
             mpv?.setPropertyString("android-surface-size", "${width}x${height}")
         }
     }
 
-    fun detachSurface() {
-        activeSurface = null
+    fun detachSurface(surface: Surface? = null) {
+        // Only clear activeSurface if it matches the detaching surface (prevents A killing B!)
+        if (surface == null || activeSurface === surface) {
+            activeSurface = null
+        }
         engineScope.launch {
             val instance = mpv ?: return@launch
-            runCatching { instance.setPropertyString("vo", "null") }
-            runCatching { instance.detachSurface() }
+            val current = attachedNativeSurface ?: return@launch
+            if (surface == null || current === surface) {
+                runCatching { instance.setPropertyString("vo", "null") }
+                runCatching { instance.detachSurface() }
+                attachedNativeSurface = null
+            }
         }
     }
 
@@ -231,23 +279,6 @@ class VeyraPlayerEngine(
         audioQueueIndex = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex.coerceAtLeast(0))
     }
 
-    fun playAudioQueue(entries: List<QueueEntry>, startIndex: Int, shuffle: Boolean = false) {
-        if (entries.isEmpty()) return
-        setAudioQueue(entries, startIndex, shuffle)
-        val target = audioQueue[audioQueueIndex]
-        PlaybackService.start(appContext)
-        loadMedia(
-            uriString = target.uri,
-            title = target.title,
-            subtitle = target.subtitle,
-            mediaType = target.mediaType,
-            isAudioOnly = true,
-            isLiveStream = target.isLive,
-            forceFromStart = true,
-            keepQueue = true,
-        )
-    }
-
     fun skipQueueNext(): Boolean {
         if (audioQueue.isEmpty()) return false
         val next = audioQueueIndex + 1
@@ -255,14 +286,9 @@ class VeyraPlayerEngine(
         audioQueueIndex = next
         val entry = audioQueue[next]
         loadMedia(
-            uriString = entry.uri,
-            title = entry.title,
-            subtitle = entry.subtitle,
-            mediaType = entry.mediaType,
-            isAudioOnly = true,
-            isLiveStream = entry.isLive,
-            forceFromStart = true,
-            keepQueue = true,
+            uriString = entry.uri, title = entry.title, subtitle = entry.subtitle,
+            mediaType = entry.mediaType, isAudioOnly = true, isLiveStream = entry.isLive,
+            forceFromStart = true, keepQueue = true,
         )
         return true
     }
@@ -281,14 +307,9 @@ class VeyraPlayerEngine(
         audioQueueIndex = prev
         val entry = audioQueue[prev]
         loadMedia(
-            uriString = entry.uri,
-            title = entry.title,
-            subtitle = entry.subtitle,
-            mediaType = entry.mediaType,
-            isAudioOnly = true,
-            isLiveStream = entry.isLive,
-            forceFromStart = true,
-            keepQueue = true,
+            uriString = entry.uri, title = entry.title, subtitle = entry.subtitle,
+            mediaType = entry.mediaType, isAudioOnly = true, isLiveStream = entry.isLive,
+            forceFromStart = true, keepQueue = true,
         )
         return true
     }
@@ -308,9 +329,9 @@ class VeyraPlayerEngine(
         keepQueue: Boolean = false,
         separateAudioUrl: String? = null,
     ) {
-        // Strict single-session isolation: invalidate previous session and stop any running stream
         val gen = sessionGeneration.incrementAndGet()
         extractJob?.cancel()
+        progressSaveJob?.cancel()
         pendingSeparateAudioUrl = null
         autoLanguageAppliedForSession = false
         if (!keepQueue) {
@@ -318,13 +339,19 @@ class VeyraPlayerEngine(
             audioQueueIndex = -1
         }
 
-        // Persist previous position before resetting state
+        // Persist previous progress before hard-stopping
         persistCurrentState()
+        PlaybackService.stop(appContext)
 
-        // Force-stop previous source synchronously inside mpv thread before starting new one
+        // Hard-stop previous source cleanly on mpv thread
         engineScope.launch {
-            runCatching { mpv?.setPropertyBoolean("pause", true) }
-            runCatching { mpv?.command(arrayOf("stop")) }
+            val inst = mpv
+            if (inst != null) {
+                runCatching { inst.setPropertyBoolean("pause", true) }
+                runCatching { inst.setPropertyBoolean("mute", true) }
+                runCatching { inst.command(arrayOf("stop")) }
+                runCatching { inst.command(arrayOf("playlist-clear")) }
+            }
             closeActiveFd()
             smbProxyServer.stop()
         }
@@ -339,23 +366,14 @@ class VeyraPlayerEngine(
         }
         val effectiveAudioOnly = isAudioOnly || resolvedType == "AUDIO" || resolvedType == "RADIO"
 
-        // Record YouTube stream extraction cleanly with session guard
         if (YouTubeStreamExtractor.isYouTubeUrl(uriString)) {
             _state.update {
                 PlayerState(
-                    isInitialized = it.isInitialized,
-                    volume = it.volume,
-                    decoderMode = it.decoderMode,
-                    mediaUri = uriString,
-                    mediaTitle = title.ifBlank { "YouTube" },
-                    mediaSubtitle = subtitle,
-                    artworkUrl = artworkUrl,
-                    mediaType = "STREAM",
-                    hasMedia = true,
-                    isAudioMode = effectiveAudioOnly,
-                    isResolvingStream = true,
-                    resolvingMessage = "Resolving stream…",
-                    isBuffering = true,
+                    isInitialized = it.isInitialized, volume = it.volume, decoderMode = it.decoderMode,
+                    mediaUri = uriString, mediaTitle = title.ifBlank { "YouTube" }, mediaSubtitle = subtitle,
+                    artworkUrl = artworkUrl, mediaType = "STREAM", hasMedia = true,
+                    isAudioMode = effectiveAudioOnly, isResolvingStream = true,
+                    resolvingMessage = "Resolving stream…", isBuffering = true,
                 )
             }
             extractJob = ioScope.launch {
@@ -363,33 +381,19 @@ class VeyraPlayerEngine(
                     is YouTubeExtractionResult.Success -> {
                         if (gen != sessionGeneration.get()) return@launch
                         loadResolvedMedia(
-                            gen = gen,
-                            recordUri = uriString,
-                            playbackSource = result.videoUrl,
-                            separateAudioUrl = result.separateAudioUrl,
-                            httpHeaders = result.headers,
+                            gen = gen, recordUri = uriString, playbackSource = result.videoUrl,
+                            separateAudioUrl = result.separateAudioUrl, httpHeaders = result.headers,
                             title = if (title.isBlank() || title == "YouTube" || title == "Stream") result.title else title,
                             subtitle = if (result.isLive) "LIVE · YouTube" else "${result.resolutionLabel} · YouTube",
-                            artworkUrl = result.thumbnailUrl ?: artworkUrl,
-                            folderPath = folderPath,
-                            mediaType = "STREAM",
-                            smbUsername = "",
-                            smbPassword = "",
+                            artworkUrl = result.thumbnailUrl ?: artworkUrl, folderPath = folderPath,
+                            mediaType = "STREAM", smbUsername = "", smbPassword = "",
                             forceFromStart = forceFromStart || result.isLive,
-                            isAudioOnly = effectiveAudioOnly,
-                            isLiveStream = result.isLive,
+                            isAudioOnly = effectiveAudioOnly, isLiveStream = result.isLive,
                         )
                     }
                     is YouTubeExtractionResult.Error -> {
                         if (gen != sessionGeneration.get()) return@launch
-                        _state.update {
-                            it.copy(
-                                isResolvingStream = false,
-                                resolvingMessage = null,
-                                isBuffering = false,
-                                errorMessage = result.message,
-                            )
-                        }
+                        _state.update { it.copy(isResolvingStream = false, resolvingMessage = null, isBuffering = false, errorMessage = result.message) }
                     }
                 }
             }
@@ -397,21 +401,11 @@ class VeyraPlayerEngine(
         }
 
         loadResolvedMedia(
-            gen = gen,
-            recordUri = uriString,
-            playbackSource = uriString,
-            separateAudioUrl = separateAudioUrl,
-            httpHeaders = emptyMap(),
-            title = title,
-            subtitle = subtitle,
-            artworkUrl = artworkUrl,
-            folderPath = folderPath,
-            mediaType = resolvedType,
-            smbUsername = smbUsername,
-            smbPassword = smbPassword,
-            forceFromStart = forceFromStart,
-            isAudioOnly = effectiveAudioOnly,
-            isLiveStream = isLiveStream,
+            gen = gen, recordUri = uriString, playbackSource = uriString,
+            separateAudioUrl = separateAudioUrl, httpHeaders = emptyMap(),
+            title = title, subtitle = subtitle, artworkUrl = artworkUrl, folderPath = folderPath,
+            mediaType = resolvedType, smbUsername = smbUsername, smbPassword = smbPassword,
+            forceFromStart = forceFromStart, isAudioOnly = effectiveAudioOnly, isLiveStream = isLiveStream,
         )
     }
 
@@ -438,6 +432,19 @@ class VeyraPlayerEngine(
             val instance = mpv ?: return@launch
             if (gen != sessionGeneration.get()) return@launch
 
+            // Fix #5: wait briefly for SurfaceView attachment before calling loadfile on video!
+            if (!isAudioOnly && attachedNativeSurface == null) {
+                var waitedMs = 0
+                while (waitedMs < 500 && activeSurface == null && gen == sessionGeneration.get()) {
+                    delay(25)
+                    waitedMs += 25
+                }
+                if (gen != sessionGeneration.get()) return@launch
+                activeSurface?.let { s ->
+                    if (s.isValid) attachNativeSurfaceLocked(instance, s, activeSurfaceWidth, activeSurfaceHeight)
+                }
+            }
+
             val prefs = runCatching { prefsRepo.preferences.first() }.getOrNull()
             autoFallbackEnabled = prefs?.autoDecoderFallback ?: true
             allowVolumeBoost = prefs?.allowVolumeBoost ?: true
@@ -457,9 +464,7 @@ class VeyraPlayerEngine(
             }
             savedAudioTrackOverride = existing?.audioTrackId ?: -1
 
-            val decoder = existing?.decoderMode?.let(DecoderMode::fromStored)
-                ?: prefs?.defaultDecoder
-                ?: DecoderMode.HW
+            val decoder = existing?.decoderMode?.let(DecoderMode::fromStored) ?: prefs?.defaultDecoder ?: DecoderMode.HW
             val speed = existing?.playbackSpeed ?: prefs?.defaultPlaybackSpeed ?: 1.0f
             val aspect = existing?.aspectMode?.let(AspectMode::fromStored) ?: AspectMode.FIT
             val subScale = existing?.subtitleScale ?: prefs?.defaultSubtitleScale ?: 1.0f
@@ -474,15 +479,23 @@ class VeyraPlayerEngine(
             closeActiveFd()
             val resolvedSource = resolvePlayableSource(playbackSource, smbUsername, smbPassword)
 
-            // Apply per-source HTTP headers (critical for YouTube googlevideo.com streams)
-            val ua = httpHeaders["User-Agent"] ?: "BitStream/1.2.0 Android"
-            instance.setPropertyString("user-agent", ua)
-            val referer = httpHeaders["Referer"]
-            if (!referer.isNullOrBlank()) {
-                instance.setPropertyString("referrer", referer)
+            // Tune per-media probe & cache for instant startup (#7)
+            if (mediaType == "RADIO") {
+                instance.setPropertyString("demuxer-lavf-probesize", "65536")
+                instance.setPropertyString("demuxer-lavf-analyzeduration", "0.6")
+                instance.setPropertyString("demuxer-max-bytes", "8MiB")
+            } else if (isLiveStream || mediaType == "TV" || mediaType == "SPORT" || mediaType == "STREAM") {
+                instance.setPropertyString("demuxer-lavf-probesize", "262144")
+                instance.setPropertyString("demuxer-lavf-analyzeduration", "1.2")
+                instance.setPropertyString("demuxer-max-bytes", "24MiB")
             } else {
-                instance.setPropertyString("referrer", "")
+                instance.setPropertyString("demuxer-lavf-probesize", "524288")
+                instance.setPropertyString("demuxer-lavf-analyzeduration", "1.5")
+                instance.setPropertyString("demuxer-max-bytes", "32MiB")
             }
+
+            instance.setPropertyString("user-agent", httpHeaders["User-Agent"] ?: "BitStream/1.3.0 Android")
+            instance.setPropertyString("referrer", httpHeaders["Referer"].orEmpty())
 
             instance.setPropertyString("hwdec", decoder.mpvHwdec)
             instance.setPropertyDouble("speed", speed.toDouble())
@@ -491,10 +504,15 @@ class VeyraPlayerEngine(
             instance.setPropertyDouble("audio-delay", audioDelay / 1000.0)
             instance.setPropertyDouble("sub-delay", subDelay / 1000.0)
             instance.setPropertyBoolean("mute", false)
+
             if (isAudioOnly) {
                 instance.setPropertyString("vo", "null")
-            } else if (activeSurface?.isValid == true) {
-                instance.setPropertyString("vo", "gpu")
+                instance.setPropertyString("vid", "no")
+            } else {
+                instance.setPropertyString("vid", "auto")
+                if (attachedNativeSurface != null) {
+                    instance.setPropertyString("vo", "gpu")
+                }
             }
             applyAspectAndZoomInternal(instance, aspect, zoom, panX, panY)
 
@@ -538,14 +556,11 @@ class VeyraPlayerEngine(
 
             instance.setPropertyBoolean("pause", false)
             instance.command(arrayOf("loadfile", resolvedSource, "replace"))
-
-            // Immediately record item in Recently Played (last 10 across all media types!)
             persistCurrentState(forceRecord = true)
 
             if (pendingResumePositionMs > 0L) {
                 showBanner("Resuming from ${formatMs(pendingResumePositionMs)}")
             }
-
             startPeriodicProgressSaver()
         }
     }
@@ -559,16 +574,10 @@ class VeyraPlayerEngine(
             lower.startsWith("content://") -> {
                 val uri = Uri.parse(uriString)
                 val directPath = queryFilesystemPath(uri)
-                if (!directPath.isNullOrBlank() && File(directPath).canRead()) {
-                    directPath
-                } else {
+                if (!directPath.isNullOrBlank() && File(directPath).canRead()) directPath
+                else {
                     val pfd = runCatching { appContext.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
-                    if (pfd != null) {
-                        activePfd = pfd
-                        "fd://${pfd.fd}"
-                    } else {
-                        uriString
-                    }
+                    if (pfd != null) { activePfd = pfd; "fd://${pfd.fd}" } else uriString
                 }
             }
             else -> uriString
@@ -616,9 +625,8 @@ class VeyraPlayerEngine(
         val clamped = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
         _state.update { it.copy(positionMs = clamped, isEnded = false) }
         engineScope.launch {
-            val sec = clamped / 1000.0
             val mode = if (exact) "absolute+exact" else "absolute+keyframes"
-            mpv?.command(arrayOf("seek", sec.toString(), mode))
+            mpv?.command(arrayOf("seek", (clamped / 1000.0).toString(), mode))
         }
     }
 
@@ -653,7 +661,6 @@ class VeyraPlayerEngine(
         val maxLimit = if (allowVolumeBoost) 200 else 100
         val clamped = percent.coerceIn(0, maxLimit)
         val maxStreamVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-
         if (clamped <= 100) {
             val targetStream = ((clamped / 100f) * maxStreamVol).roundToInt().coerceIn(0, maxStreamVol)
             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStream, 0)
@@ -666,9 +673,7 @@ class VeyraPlayerEngine(
     }
 
     fun syncSystemVolume() {
-        if (_state.value.volume <= 100) {
-            _state.update { it.copy(volume = readSystemVolumePercent()) }
-        }
+        if (_state.value.volume <= 100) _state.update { it.copy(volume = readSystemVolumePercent()) }
     }
 
     private fun readSystemVolumePercent(): Int {
@@ -681,8 +686,7 @@ class VeyraPlayerEngine(
         savedAudioTrackOverride = trackId
         autoLanguageAppliedForSession = true
         engineScope.launch {
-            val instance = mpv ?: return@launch
-            instance.setPropertyString("aid", if (trackId < 0) "no" else trackId.toString())
+            mpv?.setPropertyString("aid", if (trackId < 0) "no" else trackId.toString())
             _state.update { it.copy(activeAudioTrackId = trackId) }
             persistCurrentState()
         }
@@ -690,8 +694,7 @@ class VeyraPlayerEngine(
 
     fun selectSubtitleTrack(trackId: Int) {
         engineScope.launch {
-            val instance = mpv ?: return@launch
-            instance.setPropertyString("sid", if (trackId < 0) "no" else trackId.toString())
+            mpv?.setPropertyString("sid", if (trackId < 0) "no" else trackId.toString())
             _state.update { it.copy(activeSubtitleTrackId = trackId) }
             persistCurrentState()
         }
@@ -699,8 +702,7 @@ class VeyraPlayerEngine(
 
     fun selectSecondarySubtitleTrack(trackId: Int) {
         engineScope.launch {
-            val instance = mpv ?: return@launch
-            instance.setPropertyString("secondary-sid", if (trackId < 0) "no" else trackId.toString())
+            mpv?.setPropertyString("secondary-sid", if (trackId < 0) "no" else trackId.toString())
             _state.update { it.copy(activeSecondarySubtitleTrackId = trackId) }
             persistCurrentState()
         }
@@ -712,27 +714,22 @@ class VeyraPlayerEngine(
             subDir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(12)?.forEach { it.delete() }
             val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "external.srt" }
             val target = File(subDir, "${System.currentTimeMillis()}_$safeName")
-
             val copied = runCatching {
-                val uri = Uri.parse(uriString)
-                appContext.contentResolver.openInputStream(uri)?.use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
+                appContext.contentResolver.openInputStream(Uri.parse(uriString))?.use { inp ->
+                    target.outputStream().use { out -> inp.copyTo(out) }
                 } != null
             }.getOrDefault(false)
-
             if (copied) {
                 currentExternalSubUri = target.absolutePath
                 engineScope.launch {
-                    val instance = mpv ?: return@launch
-                    instance.command(arrayOf("sub-add", target.absolutePath, "select"))
+                    val inst = mpv ?: return@launch
+                    inst.command(arrayOf("sub-add", target.absolutePath, "select"))
                     delay(150)
-                    refreshTracks(instance)
+                    refreshTracks(inst)
                     showBanner("Loaded subtitle: $displayName")
                     persistCurrentState()
                 }
-            } else {
-                showBanner("Could not load subtitle file")
-            }
+            } else showBanner("Could not load subtitle file")
         }
     }
 
@@ -762,12 +759,9 @@ class VeyraPlayerEngine(
 
     fun jumpSubtitleLine(forward: Boolean) {
         engineScope.launch {
-            val instance = mpv ?: return@launch
-            if (_state.value.activeSubtitleTrackId < 0) {
-                showBanner("No subtitle track active")
-                return@launch
-            }
-            instance.command(arrayOf("sub-seek", if (forward) "1" else "-1"))
+            val inst = mpv ?: return@launch
+            if (_state.value.activeSubtitleTrackId < 0) { showBanner("No subtitle track active"); return@launch }
+            inst.command(arrayOf("sub-seek", if (forward) "1" else "-1"))
             showBanner(if (forward) "Next subtitle line ›" else "‹ Previous subtitle line")
         }
     }
@@ -775,8 +769,8 @@ class VeyraPlayerEngine(
     fun setAspectMode(mode: AspectMode) {
         _state.update { it.copy(aspectMode = mode, zoomScale = 1.0f, panX = 0f, panY = 0f) }
         engineScope.launch {
-            val instance = mpv ?: return@launch
-            applyAspectAndZoomInternal(instance, mode, 1.0f, 0f, 0f)
+            val inst = mpv ?: return@launch
+            applyAspectAndZoomInternal(inst, mode, 1.0f, 0f, 0f)
             showBanner("Aspect: ${mode.label}")
         }
     }
@@ -789,71 +783,25 @@ class VeyraPlayerEngine(
         val py = panY.coerceIn(-1.0f, 1.0f)
         _state.update { it.copy(zoomScale = z, panX = px, panY = py) }
         engineScope.launch {
-            val instance = mpv ?: return@launch
-            instance.setPropertyDouble("video-zoom", ln(z.toDouble()) / ln(2.0))
-            instance.setPropertyDouble("video-pan-x", px.toDouble())
-            instance.setPropertyDouble("video-pan-y", py.toDouble())
+            mpv?.setPropertyDouble("video-zoom", ln(z.toDouble()) / ln(2.0))
+            mpv?.setPropertyDouble("video-pan-x", px.toDouble())
+            mpv?.setPropertyDouble("video-pan-y", py.toDouble())
         }
     }
 
-    fun resetZoomAndPan() {
-        setZoomAndPan(1.0f, 0f, 0f)
-        showBanner("Zoom reset (100%)")
-    }
+    fun resetZoomAndPan() { setZoomAndPan(1.0f, 0f, 0f); showBanner("Zoom reset (100%)") }
 
-    private fun applyAspectAndZoomInternal(
-        instance: MPVLib,
-        aspect: AspectMode,
-        zoom: Float,
-        panX: Float,
-        panY: Float,
-    ) {
+    private fun applyAspectAndZoomInternal(instance: MPVLib, aspect: AspectMode, zoom: Float, panX: Float, panY: Float) {
         when (aspect) {
-            AspectMode.FIT -> {
-                instance.setPropertyString("video-aspect-override", "no")
-                instance.setPropertyString("keepaspect", "yes")
-                instance.setPropertyDouble("panscan", 0.0)
-                instance.setPropertyString("video-unscaled", "no")
-            }
-            AspectMode.FILL -> {
-                instance.setPropertyString("video-aspect-override", "no")
-                instance.setPropertyString("keepaspect", "yes")
-                instance.setPropertyDouble("panscan", 1.0)
-                instance.setPropertyString("video-unscaled", "no")
-            }
-            AspectMode.STRETCH -> {
-                instance.setPropertyString("video-aspect-override", "no")
-                instance.setPropertyString("keepaspect", "no")
-                instance.setPropertyDouble("panscan", 0.0)
-                instance.setPropertyString("video-unscaled", "no")
-            }
-            AspectMode.RATIO_16_9 -> {
-                instance.setPropertyString("video-aspect-override", "16:9")
-                instance.setPropertyString("keepaspect", "yes")
-                instance.setPropertyDouble("panscan", 0.0)
-                instance.setPropertyString("video-unscaled", "no")
-            }
-            AspectMode.RATIO_4_3 -> {
-                instance.setPropertyString("video-aspect-override", "4:3")
-                instance.setPropertyString("keepaspect", "yes")
-                instance.setPropertyDouble("panscan", 0.0)
-                instance.setPropertyString("video-unscaled", "no")
-            }
-            AspectMode.RATIO_21_9 -> {
-                instance.setPropertyString("video-aspect-override", "21:9")
-                instance.setPropertyString("keepaspect", "yes")
-                instance.setPropertyDouble("panscan", 0.0)
-                instance.setPropertyString("video-unscaled", "no")
-            }
-            AspectMode.ORIGINAL -> {
-                instance.setPropertyString("video-aspect-override", "no")
-                instance.setPropertyString("keepaspect", "yes")
-                instance.setPropertyDouble("panscan", 0.0)
-                instance.setPropertyString("video-unscaled", "yes")
-            }
+            AspectMode.FIT -> { instance.setPropertyString("video-aspect-override", "no"); instance.setPropertyString("keepaspect", "yes"); instance.setPropertyDouble("panscan", 0.0); instance.setPropertyString("video-unscaled", "no") }
+            AspectMode.FILL -> { instance.setPropertyString("video-aspect-override", "no"); instance.setPropertyString("keepaspect", "yes"); instance.setPropertyDouble("panscan", 1.0); instance.setPropertyString("video-unscaled", "no") }
+            AspectMode.STRETCH -> { instance.setPropertyString("video-aspect-override", "no"); instance.setPropertyString("keepaspect", "no"); instance.setPropertyDouble("panscan", 0.0); instance.setPropertyString("video-unscaled", "no") }
+            AspectMode.RATIO_16_9 -> { instance.setPropertyString("video-aspect-override", "16:9"); instance.setPropertyString("keepaspect", "yes"); instance.setPropertyDouble("panscan", 0.0); instance.setPropertyString("video-unscaled", "no") }
+            AspectMode.RATIO_4_3 -> { instance.setPropertyString("video-aspect-override", "4:3"); instance.setPropertyString("keepaspect", "yes"); instance.setPropertyDouble("panscan", 0.0); instance.setPropertyString("video-unscaled", "no") }
+            AspectMode.RATIO_21_9 -> { instance.setPropertyString("video-aspect-override", "21:9"); instance.setPropertyString("keepaspect", "yes"); instance.setPropertyDouble("panscan", 0.0); instance.setPropertyString("video-unscaled", "no") }
+            AspectMode.ORIGINAL -> { instance.setPropertyString("video-aspect-override", "no"); instance.setPropertyString("keepaspect", "yes"); instance.setPropertyDouble("panscan", 0.0); instance.setPropertyString("video-unscaled", "yes") }
         }
-        val z = zoom.coerceIn(0.5f, 4.0f)
-        instance.setPropertyDouble("video-zoom", ln(z.toDouble()) / ln(2.0))
+        instance.setPropertyDouble("video-zoom", ln(zoom.coerceIn(0.5f, 4.0f).toDouble()) / ln(2.0))
         instance.setPropertyDouble("video-pan-x", panX.coerceIn(-1f, 1f).toDouble())
         instance.setPropertyDouble("video-pan-y", panY.coerceIn(-1f, 1f).toDouble())
     }
@@ -872,9 +820,7 @@ class VeyraPlayerEngine(
         progressSaveJob = ioScope.launch {
             while (true) {
                 delay(4_000L)
-                if (_state.value.hasMedia && !_state.value.isEnded && !_state.value.isLiveStream) {
-                    persistCurrentState()
-                }
+                if (_state.value.hasMedia && !_state.value.isEnded && !_state.value.isLiveStream) persistCurrentState()
             }
         }
     }
@@ -887,39 +833,30 @@ class VeyraPlayerEngine(
             val prev = runCatching { playbackDao.getByUri(snapshot.mediaUri) }.getOrNull()
             val completed = !snapshot.isLiveStream && (snapshot.isEnded || (snapshot.durationMs > 10_000L && snapshot.positionMs >= snapshot.durationMs - 5_000L))
             val record = PlaybackRecordEntity(
-                uri = snapshot.mediaUri,
-                title = snapshot.mediaTitle,
+                uri = snapshot.mediaUri, title = snapshot.mediaTitle,
                 folderPath = currentFolderPath.ifBlank { prev?.folderPath.orEmpty() },
                 positionMs = if (snapshot.isLiveStream) 0L else if (completed) snapshot.durationMs else snapshot.positionMs,
                 durationMs = if (snapshot.isLiveStream) 0L else snapshot.durationMs.coerceAtLeast(prev?.durationMs ?: 0L),
                 lastPlayedAt = System.currentTimeMillis(),
                 playCount = (prev?.playCount ?: 0) + if (forceRecord || prev == null) 1 else 0,
                 decoderMode = snapshot.decoderMode.name,
-                audioTrackId = snapshot.activeAudioTrackId,
-                subtitleTrackId = snapshot.activeSubtitleTrackId,
+                audioTrackId = snapshot.activeAudioTrackId, subtitleTrackId = snapshot.activeSubtitleTrackId,
                 secondarySubtitleTrackId = snapshot.activeSecondarySubtitleTrackId,
                 externalSubtitleUri = currentExternalSubUri ?: prev?.externalSubtitleUri,
-                audioDelayMs = snapshot.audioDelayMs,
-                subtitleDelayMs = snapshot.subtitleDelayMs,
-                subtitleScale = snapshot.subtitleScale,
-                subtitlePosY = snapshot.subtitlePosY,
-                playbackSpeed = snapshot.playbackSpeed,
-                aspectMode = snapshot.aspectMode.name,
-                zoomScale = snapshot.zoomScale,
-                panX = snapshot.panX,
-                panY = snapshot.panY,
-                isCompleted = completed,
-                mediaType = snapshot.mediaType,
-                subtitle = snapshot.mediaSubtitle,
-                isLive = snapshot.isLiveStream,
+                audioDelayMs = snapshot.audioDelayMs, subtitleDelayMs = snapshot.subtitleDelayMs,
+                subtitleScale = snapshot.subtitleScale, subtitlePosY = snapshot.subtitlePosY,
+                playbackSpeed = snapshot.playbackSpeed, aspectMode = snapshot.aspectMode.name,
+                zoomScale = snapshot.zoomScale, panX = snapshot.panX, panY = snapshot.panY,
+                isCompleted = completed, mediaType = snapshot.mediaType,
+                subtitle = snapshot.mediaSubtitle, isLive = snapshot.isLiveStream,
             )
             runCatching { playbackDao.upsert(record) }
         }
     }
 
     /**
-     * Immediately stops, resets, and releases active playback source + foreground service.
-     * Guarantees zero lingering/overlapping audio.
+     * Complete audio/video teardown: pauses, mutes, stops, clears playlist, closes FD/SMB,
+     * drops foreground service & resets UI state immediately.
      */
     fun stopPlayback() {
         sessionGeneration.incrementAndGet()
@@ -931,32 +868,26 @@ class VeyraPlayerEngine(
         audioQueueIndex = -1
         PlaybackService.stop(appContext)
         engineScope.launch {
-            runCatching { mpv?.setPropertyBoolean("pause", true) }
-            runCatching { mpv?.command(arrayOf("stop")) }
+            val inst = mpv
+            if (inst != null) {
+                runCatching { inst.setPropertyBoolean("pause", true) }
+                runCatching { inst.setPropertyBoolean("mute", true) }
+                runCatching { inst.command(arrayOf("stop")) }
+                runCatching { inst.command(arrayOf("playlist-clear")) }
+                runCatching { inst.setPropertyString("vo", "null") }
+            }
             closeActiveFd()
             smbProxyServer.stop()
         }
         _state.update {
             it.copy(
-                hasMedia = false,
-                isPlaying = false,
-                isPaused = true,
-                isBuffering = false,
-                isResolvingStream = false,
-                resolvingMessage = null,
-                isEnded = false,
-                isAudioMode = false,
-                isLiveStream = false,
-                isMuted = false,
-                positionMs = 0L,
-                durationMs = 0L,
-                videoWidth = 0,
-                videoHeight = 0,
-                audioTracks = emptyList(),
-                subtitleTracks = emptyList(),
-                queueIndex = -1,
-                queueSize = 0,
-                errorMessage = null,
+                hasMedia = false, isPlaying = false, isPaused = true, isBuffering = false,
+                isResolvingStream = false, resolvingMessage = null, isEnded = false,
+                isAudioMode = false, isLiveStream = false, isMuted = false,
+                positionMs = 0L, durationMs = 0L, bufferedMs = 0L,
+                videoWidth = 0, videoHeight = 0,
+                audioTracks = emptyList(), subtitleTracks = emptyList(),
+                queueIndex = -1, queueSize = 0, errorMessage = null,
             )
         }
     }
@@ -973,21 +904,19 @@ class VeyraPlayerEngine(
         for (i in 0 until count) {
             val type = instance.getPropertyString("track-list/$i/type").orEmpty()
             val id = instance.getPropertyInt("track-list/$i/id") ?: continue
-            val title = instance.getPropertyString("track-list/$i/title").orEmpty()
-            val lang = instance.getPropertyString("track-list/$i/lang").orEmpty()
-            val codec = instance.getPropertyString("track-list/$i/codec").orEmpty()
-            val ext = instance.getPropertyBoolean("track-list/$i/external") ?: false
-            val info = TrackInfo(id = id, type = type, title = title, language = lang, codec = codec, isExternal = ext)
-            when (type) {
-                "audio" -> audio += info
-                "sub" -> subs += info
-            }
+            val info = TrackInfo(
+                id = id, type = type,
+                title = instance.getPropertyString("track-list/$i/title").orEmpty(),
+                language = instance.getPropertyString("track-list/$i/lang").orEmpty(),
+                codec = instance.getPropertyString("track-list/$i/codec").orEmpty(),
+                isExternal = instance.getPropertyBoolean("track-list/$i/external") ?: false,
+            )
+            when (type) { "audio" -> audio += info; "sub" -> subs += info }
         }
         var activeAid = instance.getPropertyString("aid")?.toIntOrNull() ?: -1
         val activeSid = instance.getPropertyString("sid")?.toIntOrNull() ?: -1
         val activeSecSid = instance.getPropertyString("secondary-sid")?.toIntOrNull() ?: -1
 
-        // VLC-style automatic local audio language selection on multi-audio videos
         if (applyAutoLanguage && !autoLanguageAppliedForSession && savedAudioTrackOverride < 0 && audio.size >= 2) {
             val best = AudioLanguageResolver.pickBestTrack(audio, preferredAudioLangPref)
             if (best != null && best.id != activeAid) {
@@ -997,15 +926,8 @@ class VeyraPlayerEngine(
                 showBanner("Audio: ${best.title.ifBlank { best.language.uppercase() }} (auto)")
             }
         }
-
         _state.update {
-            it.copy(
-                audioTracks = audio,
-                subtitleTracks = subs,
-                activeAudioTrackId = activeAid,
-                activeSubtitleTrackId = activeSid,
-                activeSecondarySubtitleTrackId = activeSecSid,
-            )
+            it.copy(audioTracks = audio, subtitleTracks = subs, activeAudioTrackId = activeAid, activeSubtitleTrackId = activeSid, activeSecondarySubtitleTrackId = activeSecSid)
         }
     }
 
@@ -1028,9 +950,7 @@ class VeyraPlayerEngine(
         val instance = mpv ?: return
         val eventGen = sessionGeneration.get()
         when (eventId) {
-            MpvEvent.MPV_EVENT_START_FILE -> {
-                _state.update { it.copy(isBuffering = true, errorMessage = null, isEnded = false) }
-            }
+            MpvEvent.MPV_EVENT_START_FILE -> _state.update { it.copy(isBuffering = true, errorMessage = null, isEnded = false) }
             MpvEvent.MPV_EVENT_FILE_LOADED -> {
                 _state.update { it.copy(isBuffering = false, errorMessage = null) }
                 engineScope.launch {
@@ -1039,6 +959,11 @@ class VeyraPlayerEngine(
                     if (!sepAudio.isNullOrBlank()) {
                         pendingSeparateAudioUrl = null
                         instance.command(arrayOf("audio-add", sepAudio, "select"))
+                    }
+                    // Ensure video output stays bound after file load on SurfaceView (#5)
+                    if (!_state.value.isAudioMode && attachedNativeSurface != null) {
+                        runCatching { instance.setPropertyString("vo", "gpu") }
+                        runCatching { instance.setPropertyString("vid", "auto") }
                     }
                     refreshTracks(instance, applyAutoLanguage = true)
                     val savedExternal = currentExternalSubUri
@@ -1058,36 +983,29 @@ class VeyraPlayerEngine(
                 val fps = instance.getPropertyDouble("container-fps") ?: 0.0
                 _state.update { it.copy(videoWidth = w, videoHeight = h, fps = fps) }
             }
-            MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
-                _state.update { it.copy(isBuffering = false, isSeeking = false) }
-            }
+            MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> _state.update { it.copy(isBuffering = false, isSeeking = false) }
             MpvEvent.MPV_EVENT_END_FILE -> {
-                val eof = instance.getPropertyBoolean("eof-reached") ?: false
-                if (eof && eventGen == sessionGeneration.get()) {
-                    if (_state.value.isAudioMode && !_state.value.isLiveStream && skipQueueNext()) {
-                        return
+                if (eventGen == sessionGeneration.get() && _state.value.hasMedia) {
+                    if (_state.value.isAudioMode && !_state.value.isLiveStream && skipQueueNext()) return
+                    val eof = instance.getPropertyBoolean("eof-reached") ?: false
+                    if (eof) {
+                        _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
+                        persistCurrentState()
                     }
-                    _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
-                    persistCurrentState()
                 }
             }
         }
     }
 
     override fun eventProperty(property: String) {}
-
     override fun eventProperty(property: String, value: Long) {
         when (property) {
             "video-params/w" -> _state.update { it.copy(videoWidth = value.toInt()) }
             "video-params/h" -> _state.update { it.copy(videoHeight = value.toInt()) }
             "video-bitrate" -> _state.update { it.copy(bitrateKbps = value / 1000L) }
-            "track-list/count" -> {
-                val instance = mpv ?: return
-                engineScope.launch { refreshTracks(instance, applyAutoLanguage = false) }
-            }
+            "track-list/count" -> { val inst = mpv ?: return; engineScope.launch { refreshTracks(inst, false) } }
         }
     }
-
     override fun eventProperty(property: String, value: Double) {
         when (property) {
             "time-pos" -> _state.update { it.copy(positionMs = (value * 1000.0).toLong().coerceAtLeast(0L)) }
@@ -1096,22 +1014,18 @@ class VeyraPlayerEngine(
             "container-fps", "estimated-vf-fps" -> if (value > 0.0) _state.update { it.copy(fps = value) }
         }
     }
-
     override fun eventProperty(property: String, value: Boolean) {
         when (property) {
             "pause" -> _state.update { it.copy(isPaused = value, isPlaying = !value && !it.isEnded && it.hasMedia) }
             "paused-for-cache" -> _state.update { it.copy(isBuffering = value) }
             "seeking" -> _state.update { it.copy(isSeeking = value) }
-            "eof-reached" -> if (value) {
-                if (_state.value.isAudioMode && !_state.value.isLiveStream && skipQueueNext()) {
-                    return
-                }
+            "eof-reached" -> if (value && _state.value.hasMedia) {
+                if (_state.value.isAudioMode && !_state.value.isLiveStream && skipQueueNext()) return
                 _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
                 persistCurrentState()
             }
         }
     }
-
     override fun eventProperty(property: String, value: String) {
         when (property) {
             "video-codec" -> _state.update { it.copy(videoCodec = value) }
@@ -1127,16 +1041,9 @@ class VeyraPlayerEngine(
         if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR) {
             val lower = text.lowercase()
             when {
-                lower.contains("mediacodec") || lower.contains("hwdec") || lower.contains("hardware decoding failed") -> {
-                    attemptAutoFallback("codec unsupported")
-                }
+                lower.contains("mediacodec") || lower.contains("hwdec") || lower.contains("hardware decoding failed") -> attemptAutoFallback("codec unsupported")
                 lower.contains("failed to open") && _state.value.hasMedia && !_state.value.isPlaying -> {
-                    _state.update {
-                        it.copy(
-                            isBuffering = false,
-                            errorMessage = if (it.isLiveStream) "Stream offline or unreachable. Tap retry or pick another channel." else text.trim().take(180),
-                        )
-                    }
+                    _state.update { it.copy(isBuffering = false, errorMessage = if (it.isLiveStream) "Stream offline or unreachable. Tap retry or pick another channel." else text.trim().take(180)) }
                 }
             }
         }

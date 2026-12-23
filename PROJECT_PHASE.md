@@ -5,48 +5,48 @@
 ## 1. Current Status & Active Milestone
 - **v1.0.0** — Completed (`6efbf0a`)
 - **v1.1.0** — Completed (`47855c2`)
-- **v1.2.0** (Audio isolation, full-player audio tap, YouTube HLS-first + Piped fallback, inverted white logo, hidden aspect bar + portrait lift, muted/BG crossed icons, MX orientation modes, File Manager + Recycle Bin, Recently Played 10, VLC auto audio language, Live Radio tab) — Completed & Released
+- **v1.2.0** — Completed (`96ad8e8`)
+- **v1.3.0** (Audio leak & black-screen engine fixes, fast streaming startup, Sports hub, Light/Dark/System themes, `#FF9933` slim seekbar, 3D transport buttons, folder sort & grid/row fixes, Folders grid view, mini-player swipe-down/up/skip & player swipe gestures, orange-coral B+Play logo, defaults OFF migration) — Built & Verified (publishing release)
 
 ## 2. File Map & Key Entry Points
 - Build / Config / Branding:
-  - `app/build.gradle.kts` (`versionName = "1.2.0"`, `versionCode = 12000`), `app/proguard-rules.pro` (full `org.mozilla.**` & `javax.script.**` keeps)
-  - `app/src/main/AndroidManifest.xml` (`FileProvider`, `RecycleBinActivity`, `WRITE_EXTERNAL_STORAGE` ≤29), `app/src/main/res/xml/file_paths.xml`
-  - `branding/bitstream-icon.svg`, `app/src/main/res/drawable/ic_launcher_{background,foreground}.xml` (inverted `#FFFFFF` bg + `#0B0E14`→slate Pixel Play mark)
+  - `app/build.gradle.kts` (`versionName = "1.3.0"`, `versionCode = 13000`), `app/proguard-rules.pro`
+  - `branding/bitstream-icon.svg`, `app/src/main/res/drawable/ic_launcher_{background,foreground,monochrome}.xml` (solid `#FFFFFF` + orange-coral pixel B+Play)
+  - `app/src/main/java/app/veyra/player/VeyraApp.kt` (off-main `ensureDefaultsMigrated()` + `YouTubeStreamExtractor.warmup()`)
+  - `app/src/main/java/app/veyra/player/di/AppModule.kt` (11-arg `LibraryViewModel` + `SportsRepository` + tighter OkHttp 10s/15s timeouts)
 - Core Playback Engine:
-  - `app/src/main/java/app/veyra/player/engine/EngineTypes.kt` (`isMuted`, `mediaType`, `artworkUrl`, `QueueEntry`)
-  - `app/src/main/java/app/veyra/player/engine/VeyraPlayerEngine.kt` (`sessionGeneration` isolation lock, forced `stop` before load, per-source `user-agent`/`referrer`, auto audio language, recent-10 logging)
-  - `app/src/main/java/app/veyra/player/engine/PlaybackService.kt` (foreground `MediaSession` service)
-- Data, Helpers & APIs:
-  - `app/src/main/java/app/veyra/player/data/model/MediaModels.kt` (`ScreenOrientationMode`, `RadioFilter`, `MediaItemType`)
-  - `app/src/main/java/app/veyra/player/data/db/{Entities,Daos,VeyraDatabase}.kt` (Room v3, `MIGRATION_2_3` adds `radio_stations`, `recycle_bin`, `playback_records.{mediaType,subtitle,isLive}`, `LIMIT 10`)
-  - `app/src/main/java/app/veyra/player/data/prefs/UserPreferencesRepository.kt` (`showRadioTab`, `playerOrientationMode`, `preferredAudioLanguage`)
-  - `app/src/main/java/app/veyra/player/data/media/AudioLanguageResolver.kt` (TimeZone/Locale → ISO-639 auto audio selector)
-  - `app/src/main/java/app/veyra/player/data/media/FileManagerHelper.kt` (Rename, `FileProvider` Share, soft-delete to `.bitstream_trash`, Restore, Delete Permanently, Empty)
-  - `app/src/main/java/app/veyra/player/data/radio/RadioRepository.kt` (Radio Browser API `de1`/`nl1`/`fr1` mirrors + Room cache)
-  - `app/src/main/java/app/veyra/player/data/youtube/YouTubeStreamExtractor.kt` (URL normalizer, HLS-first `NewPipeExtractor v0.27.1` → muxed → DASH ≤1080p → Piped fallback)
-  - `app/src/main/java/app/veyra/player/data/iptv/{M3uParser,ChannelsRepository}.kt`
-- UI & Navigation:
-  - `app/src/main/java/app/veyra/player/ui/components/VeyraLogo.kt` (inverted white Pixel Play mark)
-  - `app/src/main/java/app/veyra/player/ui/library/{LibraryViewModel,LibraryScreen,AudioTab,ChannelsTab,RadioTab}.kt` (7 dynamic pill tabs, global `FloatingMiniPlayerBar` with `✕` close, long-press/overflow Rename/Share/Trash, `Recent` last-10 tab)
-  - `app/src/main/java/app/veyra/player/ui/trash/RecycleBinActivity.kt` (back-gesture safe Restore/Delete/Empty)
-  - `app/src/main/java/app/veyra/player/ui/settings/{SettingsActivity,SettingsScreen}.kt` (Orientation modal, Audio Language modal, `Show Radio tab`, Recycle Bin link)
-  - `app/src/main/java/app/veyra/player/ui/player/{PlayerActivity,PlayerSheets,PlayerGestureOverlay}.kt` (strict back isolation, aspect bar hidden by default + auto-collapse, portrait bottom lift, muted/crossed-out Headphones icons, orientation modes, artwork audio player, Mute button)
+  - `app/src/main/java/app/veyra/player/engine/EngineTypes.kt`
+  - `app/src/main/java/app/veyra/player/engine/VeyraPlayerEngine.kt` (strict `sessionGeneration` teardown, `attachedNativeSurface` identity guard preventing `render.cpp` `GlobalRef` leak/detach race, 500ms surface attach wait, `vo=gpu` + `vid=auto` re-assert, low-latency FFmpeg/mpv cache & reconnect options)
+  - `app/src/main/java/app/veyra/player/engine/PlaybackService.kt`
+- Data, Prefs & APIs:
+  - `app/src/main/java/app/veyra/player/data/model/MediaModels.kt` (`MediaItemType.SPORT`, `SportFilter`, `LiveMatchScore`, `SportStreamItem`)
+  - `app/src/main/java/app/veyra/player/data/prefs/UserPreferencesRepository.kt` (`folderGridView`, `themeMode`, `showSportsTab`; `SCHEMA_VERSION = 13000` resets `backgroundAudioEnabled`, `showChannelsTab`, `showRadioTab`, `showSportsTab` to `false` once)
+  - `app/src/main/java/app/veyra/player/data/sports/SportsRepository.kt` (public ESPN JSON scoreboards: `eng.1`, `uefa.champions`, `esp.1`, `nba`, `cricket/8676` + `iptv-org` `categories/sports.m3u` + custom stream adder)
+  - `app/src/main/java/app/veyra/player/data/youtube/YouTubeStreamExtractor.kt` (added `warmup()`, HLS-first + Piped fallback)
+  - `app/src/main/java/app/veyra/player/data/iptv/{M3uParser,ChannelsRepository}.kt`, `data/radio/RadioRepository.kt`, `data/media/{AudioLanguageResolver,FileManagerHelper,MediaLibraryRepository}.kt`
+- Theme & UI:
+  - `app/src/main/java/app/veyra/player/ui/theme/VeyraTheme.kt` (`AppThemeMode`, `BitStreamPalette`, `DarkBitStreamPalette`, `LightBitStreamPalette`, `LocalBitStreamPalette`, observable `VeyraColors` + `ON_RESUME` palette re-apply for `forceDark` Player exits)
+  - `app/src/main/java/app/veyra/player/ui/components/VeyraLogo.kt` (orange-coral pixel B+Play)
+  - `app/src/main/java/app/veyra/player/ui/library/{LibraryViewModel,LibraryScreen,AudioTab,SportsTab,ChannelsTab,RadioTab}.kt` (8 dynamic tabs, `SortMenuPill` sorting both video & audio inside folders, responsive adaptive grid/row inside folders & on main Folders page, `#FF9933` bars, swipe-down-to-stop / swipe-up-to-open / swipe-skip `FloatingMiniPlayerBar`)
+  - `app/src/main/java/app/veyra/player/ui/MainActivity.kt`, `ui/settings/{SettingsActivity,SettingsScreen}.kt`, `ui/trash/RecycleBinActivity.kt` (dynamic `SystemBarStyle`, Theme selector, `Show Live Sports tab`)
+  - `app/src/main/java/app/veyra/player/ui/player/{PlayerActivity,PlayerGestureOverlay,PlayerSheets}.kt` (`holder.surface` detach, `navigatingToSettings` guard, `onStop()` hard stop for live TV/Sports & BG-off, custom slim `#FF9933` `BitStreamSeekBar`, 3D `TransportButton3D` / `PrimaryPlayButton3D` / `TactilePill3D` / `FitTogglePill`, top-band swipe-down minimize + two-finger tap play/pause)
 
 ## 3. Architecture Decisions & Tradeoffs
-- YouTube fix root cause: `v1.1.0` prioritized 4K/VP9 `videoOnly` + async `audio-add` and didn't pass Chrome `User-Agent`/`Referer` into `mpv`, while live diagnostics showed `NewPipeExtractor v0.27.1` returns HTTP 200 adaptive `HLS` master playlists (`1920x1080p60 avc1 + mp4a`) directly. Switching to HLS-first + matching headers + Piped fallback + full Rhino keeps resolves playback reliably.
-- Single global `VeyraPlayerEngine` with `sessionGeneration` atomic counter prevents overlapping audio & stale async callbacks; `onBack`/`onDestroy` strictly stop Live TV or when Background Audio is OFF.
-- Same `applicationId = "app.veyra.player"` & RSA-2048 cert (`95eb8d92...`) with `MIGRATION_1_2` & `MIGRATION_2_3` for seamless in-place upgrades.
+- Root cause #4 (lingering sound): `v1.2.0` defaulted `backgroundAudioEnabled = true` and lacked hard `onStop()` teardown; fixed via `SCHEMA_VERSION = 13000` defaults OFF, `keep-open=no`, pause/mute/stop/playlist-clear + `PlaybackService.stop()` + `onStop()` hard stop.
+- Root cause #5 (black screen with audio): `libmpv-android v1.0.0` `render.cpp` overwrites `NewGlobalRef(surface)` without releasing prior ref, and stale `surfaceDestroyed()` could detach a newer Activity's surface while `loadMedia()` started before `surfaceCreated()`. Fixed via `attachedNativeSurface` tracking, `holder.surface` identity check on detach, and 500ms attach wait.
+- Sports hub uses only free, legal, public, zero-API-key feeds (ESPN JSON scoreboards + `iptv-org` sports M3U + user-added stream URLs); note cricket scoreboard requires league ID (`cricket/8676/scoreboard`).
+- Same `applicationId = "app.veyra.player"` & RSA-2048 signing cert (`95eb8d92...`) for seamless in-place upgrades over `v1.0.0–v1.2.0`.
 
 ## 4. Known Issues / Next Actionable Task
-- Minor Compose deprecation warning: `LocalClipboardManager` in `LibraryScreen.kt`.
-- No connected ADB device/emulator attached in this session for physical screenshot capture.
+- Non-fatal deprecation warning: `LocalClipboardManager` in `LibraryScreen.kt` (can migrate to `LocalClipboard`).
+- No ADB device/emulator available in this build environment for physical UI/gesture verification.
 - Next ideas: audio equalizer/FX, EPG guide, chapter markers, A–B loop.
 
 ## 5. Latest Build & Release Info
-- **Version**: `v1.2.0` (`versionCode = 12000`)
+- **Version**: `v1.3.0` (`versionCode = 13000`)
 - **APKs**:
-  - `BitStream-v1.2.0-arm64-v8a.apk`: `30,093,994` bytes (28.7 MB)
-  - `BitStream-v1.2.0-armeabi-v7a.apk`: `27,774,762` bytes (26.5 MB)
+  - `BitStream-v1.3.0-arm64-v8a.apk`: `30,233,061` bytes (28.8 MB)
+  - `BitStream-v1.3.0-armeabi-v7a.apk`: `27,913,829` bytes (26.6 MB)
 - **Repository**: https://github.com/RayAashish/BitStream
-- **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.2.0/BitStream-v1.2.0-arm64-v8a.apk
-- **Release Commit**: `96ad8e8` (tag `v1.2.0`)
+- **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.3.0/BitStream-v1.3.0-arm64-v8a.apk
+- **Release Commit**: _updating after push_

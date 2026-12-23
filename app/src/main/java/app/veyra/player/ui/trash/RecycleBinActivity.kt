@@ -41,7 +41,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,7 @@ import app.veyra.player.data.media.FileManagerHelper
 import app.veyra.player.data.media.MediaLibraryRepository
 import app.veyra.player.data.prefs.UserPreferences
 import app.veyra.player.data.prefs.UserPreferencesRepository
+import app.veyra.player.ui.theme.AppThemeMode
 import app.veyra.player.ui.theme.VeyraColors
 import app.veyra.player.ui.theme.VeyraTheme
 import app.veyra.player.util.formatFileSize
@@ -86,8 +89,18 @@ class RecycleBinActivity : ComponentActivity() {
 
         setContent {
             val prefs by prefsRepo.preferences.collectAsState(initial = UserPreferences())
+            val systemDark = isSystemInDarkTheme()
+            val isDark = when (prefs.themeMode) {
+                AppThemeMode.DARK -> true
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.SYSTEM -> systemDark
+            }
+            LaunchedEffect(isDark) {
+                val style = if (isDark) SystemBarStyle.dark(AndroidColor.TRANSPARENT) else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
             BackHandler { finish() }
-            VeyraTheme(pureBlack = prefs.pureBlackOled) {
+            VeyraTheme(pureBlack = prefs.pureBlackOled, themeMode = prefs.themeMode) {
                 RecycleBinScreen(
                     recycleBinDao = recycleBinDao,
                     fileManager = fileManager,
