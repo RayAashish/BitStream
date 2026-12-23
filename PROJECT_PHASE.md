@@ -8,7 +8,7 @@
 - **v1.2.0** — Completed (`96ad8e8`)
 - **v1.3.0** — Completed (`930d1a9`)
 - **v1.4.0** — Completed (`17cb459`)
-- **v1.5.0** (Folder multi-select delete/rename/share, `NEW` badge + `#FAC5B4` light / `#282E3A` dark card tint on both new files and folders with immediate clear on click, Play/Pause icon sync fix directly against `mpv.getPropertyBoolean("pause")`) — Built & Verified (publishing release)
+- **v1.5.0** (Folder multi-select delete/rename/share, `NEW` badge + `#FAC5B4` light / `#282E3A` dark card tint on both new files and folders with immediate clear on click, Play/Pause icon sync fix directly against `mpv.getPropertyBoolean("pause")`) — Completed & Released
 
 ## 2. File Map & Key Entry Points
 - Build / Config / Branding:
@@ -52,4 +52,4 @@
   - `BitStream-v1.5.0-armeabi-v7a.apk`: `27,926,885` bytes (26.6 MB)
 - **Repository**: https://github.com/RayAashish/BitStream
 - **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.5.0/BitStream-v1.5.0-arm64-v8a.apk
-- **Release Commit**: _updating after push_
+- **Release Commit**: `814ad0f` (tag `v1.5.0`)
