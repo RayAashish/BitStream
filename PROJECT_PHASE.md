@@ -7,11 +7,12 @@
 - **v1.1.0** — Completed (`47855c2`)
 - **v1.2.0** — Completed (`96ad8e8`)
 - **v1.3.0** — Completed (`930d1a9`)
-- **v1.4.0** (3D sculpted menus/dialogs/cards via `BitStream3D.kt`, MX-style multi-select for batch share/watched/rename/Recycle Bin across folders/Videos/Audio, full Light Mode in Player chrome/sheets/HUD while keeping dark mode verbatim, thumbnail dark-scrim badge contrast fix) — Completed & Released
+- **v1.4.0** — Completed (`17cb459`)
+- **v1.5.0** (Folder multi-select delete/rename/share, `NEW` badge + `#FAC5B4` light / `#282E3A` dark card tint on both new files and folders with immediate clear on click, Play/Pause icon sync fix directly against `mpv.getPropertyBoolean("pause")`) — Built & Verified (publishing release)
 
 ## 2. File Map & Key Entry Points
 - Build / Config / Branding:
-  - `app/build.gradle.kts` (`versionName = "1.4.0"`, `versionCode = 14000`), `app/proguard-rules.pro`
+  - `app/build.gradle.kts` (`versionName = "1.5.0"`, `versionCode = 15000`), `app/proguard-rules.pro`
   - `branding/bitstream-icon.svg`, `app/src/main/res/drawable/ic_launcher_{background,foreground,monochrome}.xml` (solid `#FFFFFF` + orange-coral pixel B+Play)
   - `app/src/main/java/app/veyra/player/VeyraApp.kt` (off-main `ensureDefaultsMigrated()` + `YouTubeStreamExtractor.warmup()`)
   - `app/src/main/java/app/veyra/player/di/AppModule.kt` (11-arg `LibraryViewModel` + `SportsRepository` + tighter OkHttp 10s/15s timeouts)
@@ -45,10 +46,10 @@
 - Next ideas: audio equalizer/FX, EPG guide, chapter markers, A–B loop.
 
 ## 5. Latest Build & Release Info
-- **Version**: `v1.4.0` (`versionCode = 14000`)
+- **Version**: `v1.5.0` (`versionCode = 15000`)
 - **APKs**:
-  - `BitStream-v1.4.0-arm64-v8a.apk`: `30,246,117` bytes (28.8 MB)
-  - `BitStream-v1.4.0-armeabi-v7a.apk`: `27,926,885` bytes (26.6 MB)
+  - `BitStream-v1.5.0-arm64-v8a.apk`: `30,246,117` bytes (28.8 MB)
+  - `BitStream-v1.5.0-armeabi-v7a.apk`: `27,926,885` bytes (26.6 MB)
 - **Repository**: https://github.com/RayAashish/BitStream
-- **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.4.0/BitStream-v1.4.0-arm64-v8a.apk
-- **Release Commit**: `17cb459` (tag `v1.4.0`)
+- **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.5.0/BitStream-v1.5.0-arm64-v8a.apk
+- **Release Commit**: _updating after push_

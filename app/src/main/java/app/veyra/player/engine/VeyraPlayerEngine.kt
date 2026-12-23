@@ -524,6 +524,8 @@ class VeyraPlayerEngine(
                     artworkUrl = artworkUrl,
                     mediaType = mediaType,
                     hasMedia = true,
+                    isPlaying = true,
+                    isPaused = false,
                     isAudioMode = isAudioOnly,
                     isLiveStream = isLiveStream,
                     isMuted = false,
@@ -556,6 +558,7 @@ class VeyraPlayerEngine(
 
             instance.setPropertyBoolean("pause", false)
             instance.command(arrayOf("loadfile", resolvedSource, "replace"))
+            _state.update { it.copy(isPlaying = !it.isEnded, isPaused = false) }
             persistCurrentState(forceRecord = true)
 
             if (pendingResumePositionMs > 0L) {
@@ -596,9 +599,12 @@ class VeyraPlayerEngine(
             if (_state.value.isEnded) {
                 instance.command(arrayOf("seek", "0", "absolute", "exact"))
                 instance.setPropertyBoolean("pause", false)
-                _state.update { it.copy(isEnded = false) }
+                _state.update { it.copy(isEnded = false, isPaused = false, isPlaying = true) }
             } else {
-                instance.command(arrayOf("cycle", "pause"))
+                val curPaused = instance.getPropertyBoolean("pause") ?: _state.value.isPaused
+                val nextPaused = !curPaused
+                instance.setPropertyBoolean("pause", nextPaused)
+                _state.update { it.copy(isPaused = nextPaused, isPlaying = !nextPaused && !it.isEnded && it.hasMedia) }
             }
         }
     }
@@ -610,6 +616,7 @@ class VeyraPlayerEngine(
     }
 
     fun pause() {
+        _state.update { it.copy(isPaused = true, isPlaying = false) }
         engineScope.launch {
             mpv?.setPropertyBoolean("pause", true)
             persistCurrentState()
@@ -617,6 +624,7 @@ class VeyraPlayerEngine(
     }
 
     fun resume() {
+        _state.update { if (it.hasMedia && !it.isEnded) it.copy(isPaused = false, isPlaying = true) else it }
         engineScope.launch { mpv?.setPropertyBoolean("pause", false) }
     }
 
@@ -952,7 +960,15 @@ class VeyraPlayerEngine(
         when (eventId) {
             MpvEvent.MPV_EVENT_START_FILE -> _state.update { it.copy(isBuffering = true, errorMessage = null, isEnded = false) }
             MpvEvent.MPV_EVENT_FILE_LOADED -> {
-                _state.update { it.copy(isBuffering = false, errorMessage = null) }
+                val actualPaused = runCatching { instance.getPropertyBoolean("pause") }.getOrNull() ?: false
+                _state.update {
+                    it.copy(
+                        isBuffering = false,
+                        errorMessage = null,
+                        isPaused = actualPaused,
+                        isPlaying = !actualPaused && !it.isEnded && it.hasMedia,
+                    )
+                }
                 engineScope.launch {
                     if (eventGen != sessionGeneration.get()) return@launch
                     val sepAudio = pendingSeparateAudioUrl
@@ -975,6 +991,8 @@ class VeyraPlayerEngine(
                         pendingResumePositionMs = 0L
                         instance.command(arrayOf("seek", (resume / 1000.0).toString(), "absolute+keyframes"))
                     }
+                    val syncedPaused = runCatching { instance.getPropertyBoolean("pause") }.getOrNull() ?: false
+                    _state.update { it.copy(isPaused = syncedPaused, isPlaying = !syncedPaused && !it.isEnded && it.hasMedia) }
                 }
             }
             MpvEvent.MPV_EVENT_VIDEO_RECONFIG -> {
@@ -983,7 +1001,17 @@ class VeyraPlayerEngine(
                 val fps = instance.getPropertyDouble("container-fps") ?: 0.0
                 _state.update { it.copy(videoWidth = w, videoHeight = h, fps = fps) }
             }
-            MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> _state.update { it.copy(isBuffering = false, isSeeking = false) }
+            MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+                val actualPaused = runCatching { instance.getPropertyBoolean("pause") }.getOrNull() ?: false
+                _state.update {
+                    it.copy(
+                        isBuffering = false,
+                        isSeeking = false,
+                        isPaused = actualPaused,
+                        isPlaying = !actualPaused && !it.isEnded && it.hasMedia,
+                    )
+                }
+            }
             MpvEvent.MPV_EVENT_END_FILE -> {
                 if (eventGen == sessionGeneration.get() && _state.value.hasMedia) {
                     if (_state.value.isAudioMode && !_state.value.isLiveStream && skipQueueNext()) return
@@ -1008,7 +1036,18 @@ class VeyraPlayerEngine(
     }
     override fun eventProperty(property: String, value: Double) {
         when (property) {
-            "time-pos" -> _state.update { it.copy(positionMs = (value * 1000.0).toLong().coerceAtLeast(0L)) }
+            "time-pos" -> {
+                val posMs = (value * 1000.0).toLong().coerceAtLeast(0L)
+                _state.update { cur ->
+                    val needsSync = cur.hasMedia && !cur.isEnded && cur.isPlaying == cur.isPaused
+                    if (needsSync) {
+                        val paused = runCatching { mpv?.getPropertyBoolean("pause") }.getOrNull() ?: cur.isPaused
+                        cur.copy(positionMs = posMs, isPaused = paused, isPlaying = !paused)
+                    } else {
+                        cur.copy(positionMs = posMs)
+                    }
+                }
+            }
             "duration" -> _state.update { it.copy(durationMs = (value * 1000.0).toLong().coerceAtLeast(0L)) }
             "demuxer-cache-time" -> _state.update { it.copy(bufferedMs = (value * 1000.0).toLong().coerceAtLeast(0L)) }
             "container-fps", "estimated-vf-fps" -> if (value > 0.0) _state.update { it.copy(fps = value) }

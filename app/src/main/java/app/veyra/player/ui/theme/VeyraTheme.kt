@@ -55,6 +55,11 @@ data class BitStreamPalette(
     val audioBlue: Color,
     val audioPlum: Color,
     val audioSage: Color,
+    val newCardBg: Color,
+    val newCardBorder: Color,
+    val newCardTextSecondary: Color,
+    val newBadgeBg: Color,
+    val newBadgeText: Color,
 )
 
 val DarkBitStreamPalette = BitStreamPalette(
@@ -80,6 +85,11 @@ val DarkBitStreamPalette = BitStreamPalette(
     audioBlue = Color(0xFF394454),
     audioPlum = Color(0xFF453756),
     audioSage = Color(0xFF2E433B),
+    newCardBg = Color(0xFF282E3A),
+    newCardBorder = Color(0xFF404A5E),
+    newCardTextSecondary = Color(0xFFBBC3D1),
+    newBadgeBg = Color(0xFFFFFFFF),
+    newBadgeText = Color(0xFF0C0E12),
 )
 
 val LightBitStreamPalette = BitStreamPalette(
@@ -105,6 +115,11 @@ val LightBitStreamPalette = BitStreamPalette(
     audioBlue = Color(0xFF3F5168),
     audioPlum = Color(0xFF5A446E),
     audioSage = Color(0xFF355C4C),
+    newCardBg = Color(0xFFFAC5B4),
+    newCardBorder = Color(0xFFE6A48F),
+    newCardTextSecondary = Color(0xFF4A2E25),
+    newBadgeBg = Color(0xFF0D1016),
+    newBadgeText = Color(0xFFFFFFFF),
 )
 
 val LocalBitStreamPalette = staticCompositionLocalOf { DarkBitStreamPalette }

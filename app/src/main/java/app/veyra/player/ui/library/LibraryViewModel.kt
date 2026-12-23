@@ -406,6 +406,59 @@ class LibraryViewModel(
         }
     }
 
+    fun moveFoldersToRecycleBin(targetFolders: List<MediaFolder>) {
+        if (targetFolders.isEmpty()) return
+        viewModelScope.launch {
+            val allItems = targetFolders.flatMap { f ->
+                f.videos.map { Triple(it.uri, it.filePath, it.displayName) to it.mimeType } +
+                    f.audios.map { Triple(it.uri, it.filePath, it.displayName) to "audio/*" }
+            }
+            val (ok, fail) = fileManager.moveMultipleToRecycleBin(allItems)
+            targetFolders.forEach { fileManager.cleanupEmptyFolder(it.path) }
+            _toastMessage.value = when {
+                fail == 0 -> "Moved $ok ${if (ok == 1) "file" else "files"} from ${targetFolders.size} ${if (targetFolders.size == 1) "folder" else "folders"} to Recycle Bin"
+                ok == 0 -> "Failed to delete folder contents (grant All Files Access if needed)"
+                else -> "Moved $ok files to Recycle Bin ($fail failed)"
+            }
+            refreshLibrary()
+        }
+    }
+
+    /**
+     * Marks a video clicked/opened immediately in Room so the NEW badge & highlighted
+     * card background clear instantly for BOTH the video and its parent folder.
+     */
+    fun markVideoClicked(video: VideoItem) {
+        if (!video.isNew) return
+        viewModelScope.launch {
+            val existing = playbackDao.getByUri(video.uri)
+            if (existing != null) {
+                if (existing.playCount == 0) {
+                    playbackDao.upsert(
+                        existing.copy(
+                            playCount = 1,
+                            lastPlayedAt = System.currentTimeMillis(),
+                        )
+                    )
+                }
+            } else {
+                playbackDao.upsert(
+                    PlaybackRecordEntity(
+                        uri = video.uri,
+                        title = video.title,
+                        folderPath = video.folderPath,
+                        durationMs = video.durationMs,
+                        positionMs = 0L,
+                        isCompleted = false,
+                        playCount = 1,
+                        lastPlayedAt = System.currentTimeMillis(),
+                        mediaType = "VIDEO",
+                    )
+                )
+            }
+        }
+    }
+
     fun markCompleted(uri: String, completed: Boolean) {
         viewModelScope.launch {
             val existing = playbackDao.getByUri(uri)

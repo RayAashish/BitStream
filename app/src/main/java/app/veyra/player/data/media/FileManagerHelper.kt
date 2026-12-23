@@ -162,6 +162,16 @@ class FileManagerHelper(
         success to failed
     }
 
+    suspend fun cleanupEmptyFolder(folderPath: String) = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(folderPath)
+            if (dir.exists() && dir.isDirectory && dir.listFiles().isNullOrEmpty()) {
+                dir.delete()
+                rescanPaths(dir.absolutePath)
+            }
+        }
+    }
+
     suspend fun restoreFromRecycleBin(entry: RecycleBinEntity): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val trashed = File(entry.trashPath)
