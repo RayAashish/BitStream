@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.veyra.player.ui.theme.LocalBitStreamPalette
 import app.veyra.player.ui.theme.VeyraColors
 import app.veyra.player.util.formatDeltaMs
 import app.veyra.player.util.formatMs
@@ -420,6 +421,9 @@ fun PlayerGestureOverlay(
                 }
             },
     ) {
+        val palette = LocalBitStreamPalette.current
+        val hudBg = if (palette.isDark) VeyraColors.GlassBg else Color(0xF0FFFFFF)
+
         // Vertical Brightness HUD
         AnimatedVisibility(
             visible = activeHud == ActiveGestureHud.BRIGHTNESS,
@@ -472,8 +476,8 @@ fun PlayerGestureOverlay(
             Column(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .background(VeyraColors.GlassBg)
-                    .border(1.dp, VeyraColors.HairlineStrong, RoundedCornerShape(16.dp))
+                    .background(hudBg)
+                    .border(1.dp, palette.hairlineStrong, RoundedCornerShape(16.dp))
                     .padding(horizontal = 24.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -515,7 +519,7 @@ fun PlayerGestureOverlay(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(VeyraColors.GlassBg)
+                    .background(hudBg)
                     .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -535,7 +539,7 @@ fun PlayerGestureOverlay(
                     .align(if (forward) Alignment.CenterEnd else Alignment.CenterStart)
                     .padding(horizontal = 56.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(VeyraColors.GlassBg)
+                    .background(hudBg)
                     .border(1.dp, VeyraColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
                     .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
@@ -567,11 +571,13 @@ private fun VerticalMeterHud(
     accent: Color,
     label: String,
 ) {
+    val palette = LocalBitStreamPalette.current
+    val hudBg = if (palette.isDark) VeyraColors.GlassBg else Color(0xF0FFFFFF)
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(VeyraColors.GlassBg)
-            .border(1.dp, VeyraColors.HairlineStrong, RoundedCornerShape(18.dp))
+            .background(hudBg)
+            .border(1.dp, palette.hairlineStrong, RoundedCornerShape(18.dp))
             .padding(horizontal = 12.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -582,7 +588,7 @@ private fun VerticalMeterHud(
                 .width(5.dp)
                 .height(110.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(Color(0x33FFFFFF)),
+                .background(palette.progressTrack),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Box(

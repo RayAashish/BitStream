@@ -4,29 +4,37 @@
   <p><strong>Video · Audio · Live Sports · Live TV · Radio — Dark OLED &amp; Light hybrid Android media player powered by libmpv, FFmpeg, NewPipeExtractor, ESPN public scoreboards, iptv-org &amp; Radio Browser.</strong></p>
 
   <p>
-    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.3.0/BitStream-v1.3.0-arm64-v8a.apk"><strong>Download APK (arm64-v8a · 28.8 MB)</strong></a>
+    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.4.0/BitStream-v1.4.0-arm64-v8a.apk"><strong>Download APK (arm64-v8a · 28.8 MB)</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.3.0/BitStream-v1.3.0-armeabi-v7a.apk">arm32 (26.6 MB)</a>
+    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.4.0/BitStream-v1.4.0-armeabi-v7a.apk">arm32 (26.6 MB)</a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/RayAashish/BitStream/releases/tag/v1.3.0">Release v1.3.0</a>
+    <a href="https://github.com/RayAashish/BitStream/releases/tag/v1.4.0">Release v1.4.0</a>
   </p>
 </div>
 
 ---
 
-## Direct Download (`v1.3.0`)
+## Direct Download (`v1.4.0`)
 
 | Build | ABI | Size | Download |
 | :--- | :--- | :--- | :--- |
-| **Recommended** | `arm64-v8a` | 28.8 MB (`30,233,061` bytes) | [BitStream-v1.3.0-arm64-v8a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.3.0/BitStream-v1.3.0-arm64-v8a.apk) |
-| Legacy 32-bit | `armeabi-v7a` | 26.6 MB (`27,913,829` bytes) | [BitStream-v1.3.0-armeabi-v7a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.3.0/BitStream-v1.3.0-armeabi-v7a.apk) |
+| **Recommended** | `arm64-v8a` | 28.8 MB (`30,246,117` bytes) | [BitStream-v1.4.0-arm64-v8a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.4.0/BitStream-v1.4.0-arm64-v8a.apk) |
+| Legacy 32-bit | `armeabi-v7a` | 26.6 MB (`27,926,885` bytes) | [BitStream-v1.4.0-armeabi-v7a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.4.0/BitStream-v1.4.0-armeabi-v7a.apk) |
 
 - **Requirements**: Android 8.0+ (`minSdk 26`, `targetSdk 35`, 16 KB page-aligned native libraries)
 - **Signing**: RSA-2048 SHA-256 (`95eb8d92380794cd403138925bf18a51d3b11c77619450565105a78db2c074bc`)
 
 ---
 
-## What's New in `v1.3.0`
+## What's New in `v1.4.0`
+- **3D Sculpted Mini-Windows, Menus, Dialogs & Cards**: Upgraded sorting popups, video/audio/folder overflow menus, top bar Settings/Recycle Bin menu, Player overflow menu, Rename/Add/Delete/Orientation/Language/Empty Bin dialogs, and Settings cards to tactile beveled 3D (`BitStream3D.kt`) with gradient sheen, specular rims, bevel lips, drop shadows, and press-dip feedback in both Dark OLED and Light modes.
+- **MX-Style Multi-Select**: Long-press any video or audio item (or tap **Select** in its 3D `⋮` menu) across **Folders**, **Videos**, and **Audio** to select multiple files with `#FF9933` checkmarks, top `N selected` / `All` bar, and bottom 3D action bar (**Share** via `ACTION_SEND_MULTIPLE`, **Watched/Unwatch**, single-item **Rename**, and bulk **Move to Recycle Bin**).
+- **Full Light Mode in Player**: Player floating chrome (top bar, quick pills, headphones toggle, aspect ratio bar, seekbar/transport dock, 3D controls, overflow menu, sheets, orientation dialog, and gesture HUD) now follows Dark OLED / Light / System themes while preserving the cinema-black video canvas and keeping Dark Mode untouched.
+- **Thumbnail Badge Contrast Fix**: Fixed Light Mode resolution (`720p`/`1080p`) and duration (`01:16`) badge text contrast on dark thumbnail scrims.
+
+---
+
+## Highlights from `v1.3.0`
 - **Critical Audio Leak Fix**: Eliminated lingering background sound after exiting videos via `sessionGeneration` teardown (`pause`, `mute`, `stop`, `playlist-clear`, `PlaybackService.stop()`) and strict `onStop()` enforcement when Background Audio is OFF or on live TV/Sports broadcasts.
 - **Critical Black-Screen Fix**: Tracked native `Surface` identity inside `VeyraPlayerEngine` so dying Activities never detach the active Activity's `SurfaceView` or overwrite `libmpv`'s `GlobalRef` surface pointer; video playback waits briefly for `SurfaceView` attachment before `loadfile` and reasserts `vo=gpu` + `vid=auto`.
 - **Faster Live Streaming & Startup**: Low-latency FFmpeg/mpv cache tuning (`cache-pause-initial=no`, `probesize`, `analyzeduration`, `reconnect=1`, `stream-buffer-size=512KiB`), tighter OkHttp timeouts, and off-main-thread `YouTubeStreamExtractor.warmup()`.

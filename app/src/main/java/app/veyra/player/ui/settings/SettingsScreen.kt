@@ -31,9 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +39,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -65,6 +61,9 @@ import app.veyra.player.data.model.ScreenOrientationMode
 import app.veyra.player.data.prefs.UserPreferences
 import app.veyra.player.data.prefs.UserPreferencesRepository
 import app.veyra.player.engine.DecoderMode
+import app.veyra.player.ui.components.BitStream3DCard
+import app.veyra.player.ui.components.BitStream3DDialog
+import app.veyra.player.ui.components.BitStream3DPillButton
 import app.veyra.player.ui.theme.AppThemeMode
 import app.veyra.player.ui.theme.LocalBitStreamPalette
 import app.veyra.player.ui.theme.VeyraColors
@@ -271,80 +270,78 @@ fun SettingsScreen(
     }
 
     if (showOrientationDialog) {
-        AlertDialog(
+        BitStream3DDialog(
+            title = "Screen Orientation",
             onDismissRequest = { showOrientationDialog = false },
-            containerColor = VeyraColors.Surface1,
-            title = { Text("Screen Orientation") },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ScreenOrientationMode.entries.forEach { mode ->
-                        val selected = prefs.playerOrientationMode == mode
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) VeyraColors.Accent else VeyraColors.Surface2)
-                                .clickable { scope.launch { prefsRepo.setPlayerOrientationMode(mode) }; showOrientationDialog = false }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(mode.label, color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary, fontWeight = FontWeight.SemiBold)
-                                Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = if (selected) VeyraColors.OnAccent.copy(alpha = 0.7f) else VeyraColors.TextSecondary)
-                            }
-                            if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = VeyraColors.OnAccent)
+            buttons = { BitStream3DPillButton("Close", onClick = { showOrientationDialog = false }) },
+        ) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ScreenOrientationMode.entries.forEach { mode ->
+                    val selected = prefs.playerOrientationMode == mode
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) VeyraColors.Accent else VeyraColors.Surface2)
+                            .clickable { scope.launch { prefsRepo.setPlayerOrientationMode(mode) }; showOrientationDialog = false }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(mode.label, color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                            Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = if (selected) VeyraColors.OnAccent.copy(alpha = 0.7f) else VeyraColors.TextSecondary)
                         }
+                        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = VeyraColors.OnAccent)
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { showOrientationDialog = false }) { Text("Close", color = VeyraColors.TextSecondary) } },
-        )
+            }
+        }
     }
 
     if (showLanguageDialog) {
-        AlertDialog(
+        BitStream3DDialog(
+            title = "Preferred Audio Language",
             onDismissRequest = { showLanguageDialog = false },
-            containerColor = VeyraColors.Surface1,
-            title = { Text("Preferred Audio Language") },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AudioLanguageResolver.languageOptions.forEach { (code, label) ->
-                        val selected = prefs.preferredAudioLanguage == code
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) VeyraColors.Accent else VeyraColors.Surface2)
-                                .clickable { scope.launch { prefsRepo.setPreferredAudioLanguage(code) }; showLanguageDialog = false }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(label, color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary, modifier = Modifier.weight(1f))
-                            if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = VeyraColors.OnAccent)
-                        }
+            buttons = { BitStream3DPillButton("Close", onClick = { showLanguageDialog = false }) },
+        ) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AudioLanguageResolver.languageOptions.forEach { (code, label) ->
+                    val selected = prefs.preferredAudioLanguage == code
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) VeyraColors.Accent else VeyraColors.Surface2)
+                            .clickable { scope.launch { prefsRepo.setPreferredAudioLanguage(code) }; showLanguageDialog = false }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(label, color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary, modifier = Modifier.weight(1f))
+                        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = VeyraColors.OnAccent)
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { showLanguageDialog = false }) { Text("Close", color = VeyraColors.TextSecondary) } },
-        )
+            }
+        }
     }
 
     if (showClearDialog) {
-        AlertDialog(
+        BitStream3DDialog(
+            title = "Clear Watch History?",
             onDismissRequest = { showClearDialog = false },
-            containerColor = VeyraColors.Surface1,
-            title = { Text("Clear Watch History?") },
-            text = { Text("All saved resume positions, decoder overrides, and subtitle offsets will be removed.", color = VeyraColors.TextSecondary) },
-            dismissButton = { TextButton(onClick = { showClearDialog = false }) { Text("Cancel", color = VeyraColors.TextSecondary) } },
-            confirmButton = {
-                Button(onClick = { onClearHistory(); showClearDialog = false }, colors = ButtonDefaults.buttonColors(containerColor = VeyraColors.Rose, contentColor = Color.White)) { Text("Clear") }
+            buttons = {
+                BitStream3DPillButton("Cancel", onClick = { showClearDialog = false })
+                Spacer(Modifier.width(10.dp))
+                BitStream3DPillButton("Clear", destructive = true, onClick = { onClearHistory(); showClearDialog = false })
             },
-        )
+        ) {
+            Text("All saved resume positions, decoder overrides, and subtitle offsets will be removed.", color = VeyraColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 
     if (showAllFilesPrompt) {
-        AlertDialog(
+        BitStream3DDialog(
+            title = "All Files Access (Optional)",
             onDismissRequest = { showAllFilesPrompt = false },
-            containerColor = VeyraColors.Surface1,
-            title = { Text("All Files Access (Optional)") },
-            text = { Text("Grant All Files Access on Android 11+ to scan .hidden/.nomedia folders and safely rename or move files to Recycle Bin.", color = VeyraColors.TextSecondary) },
-            dismissButton = { TextButton(onClick = { showAllFilesPrompt = false }) { Text("Skip", color = VeyraColors.TextSecondary) } },
-            confirmButton = {
-                Button(
+            buttons = {
+                BitStream3DPillButton("Skip", onClick = { showAllFilesPrompt = false })
+                Spacer(Modifier.width(10.dp))
+                BitStream3DPillButton(
+                    "Grant",
+                    primary = true,
                     onClick = {
                         showAllFilesPrompt = false
                         runCatching {
@@ -353,10 +350,11 @@ fun SettingsScreen(
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = VeyraColors.Accent, contentColor = VeyraColors.OnAccent),
-                ) { Text("Grant") }
+                )
             },
-        )
+        ) {
+            Text("Grant All Files Access on Android 11+ to scan .hidden/.nomedia folders and safely rename or move files to Recycle Bin.", color = VeyraColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
@@ -364,7 +362,7 @@ fun SettingsScreen(
 private fun SettingsCard(label: String, content: @Composable () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.8.sp), color = VeyraColors.TextSecondary, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(VeyraColors.Surface1).border(1.dp, VeyraColors.Hairline, RoundedCornerShape(20.dp)).padding(18.dp)) { content() }
+        BitStream3DCard { content() }
     }
 }
 

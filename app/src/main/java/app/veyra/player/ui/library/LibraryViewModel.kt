@@ -352,6 +352,10 @@ class LibraryViewModel(
         fileManager.shareFile(uri, filePath, mimeType)
     }
 
+    fun shareMultipleFiles(items: List<Triple<String, String, String>>) {
+        fileManager.shareMultipleFiles(items)
+    }
+
     fun moveToRecycleBin(uri: String, filePath: String, displayName: String, mimeType: String) {
         viewModelScope.launch {
             fileManager.moveToRecycleBin(uri, filePath, displayName, mimeType)
@@ -360,6 +364,45 @@ class LibraryViewModel(
                     refreshLibrary()
                 }
                 .onFailure { _toastMessage.value = it.message ?: "Move to Recycle Bin failed" }
+        }
+    }
+
+    fun moveMultipleToRecycleBin(items: List<Pair<Triple<String, String, String>, String>>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            val (ok, fail) = fileManager.moveMultipleToRecycleBin(items)
+            _toastMessage.value = when {
+                fail == 0 -> "Moved $ok ${if (ok == 1) "item" else "items"} to Recycle Bin"
+                ok == 0 -> "Failed to move $fail ${if (fail == 1) "item" else "items"} (grant All Files Access if needed)"
+                else -> "Moved $ok to Recycle Bin ($fail failed)"
+            }
+            refreshLibrary()
+        }
+    }
+
+    fun markMultipleCompleted(videos: List<VideoItem>, completed: Boolean) {
+        if (videos.isEmpty()) return
+        viewModelScope.launch {
+            videos.forEach { vid ->
+                val existing = playbackDao.getByUri(vid.uri)
+                if (existing != null) {
+                    playbackDao.setCompleted(vid.uri, completed)
+                } else {
+                    playbackDao.upsert(
+                        PlaybackRecordEntity(
+                            uri = vid.uri,
+                            title = vid.title,
+                            durationMs = vid.durationMs,
+                            positionMs = if (completed) vid.durationMs else 0L,
+                            isCompleted = completed,
+                            playCount = if (completed) 1 else 0,
+                            lastPlayedAt = System.currentTimeMillis(),
+                            mediaType = "VIDEO",
+                        )
+                    )
+                }
+            }
+            _toastMessage.value = if (completed) "Marked ${videos.size} watched" else "Marked ${videos.size} unwatched"
         }
     }
 

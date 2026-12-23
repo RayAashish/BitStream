@@ -6,11 +6,12 @@
 - **v1.0.0** — Completed (`6efbf0a`)
 - **v1.1.0** — Completed (`47855c2`)
 - **v1.2.0** — Completed (`96ad8e8`)
-- **v1.3.0** (Audio leak & black-screen engine fixes, fast streaming startup, Sports hub, Light/Dark/System themes, `#FF9933` slim seekbar, 3D transport buttons, folder sort & grid/row fixes, Folders grid view, mini-player swipe-down/up/skip & player swipe gestures, orange-coral B+Play logo, defaults OFF migration) — Completed & Released
+- **v1.3.0** — Completed (`930d1a9`)
+- **v1.4.0** (3D sculpted menus/dialogs/cards via `BitStream3D.kt`, MX-style multi-select for batch share/watched/rename/Recycle Bin across folders/Videos/Audio, full Light Mode in Player chrome/sheets/HUD while keeping dark mode verbatim, thumbnail dark-scrim badge contrast fix) — Built & Verified (publishing release)
 
 ## 2. File Map & Key Entry Points
 - Build / Config / Branding:
-  - `app/build.gradle.kts` (`versionName = "1.3.0"`, `versionCode = 13000`), `app/proguard-rules.pro`
+  - `app/build.gradle.kts` (`versionName = "1.4.0"`, `versionCode = 14000`), `app/proguard-rules.pro`
   - `branding/bitstream-icon.svg`, `app/src/main/res/drawable/ic_launcher_{background,foreground,monochrome}.xml` (solid `#FFFFFF` + orange-coral pixel B+Play)
   - `app/src/main/java/app/veyra/player/VeyraApp.kt` (off-main `ensureDefaultsMigrated()` + `YouTubeStreamExtractor.warmup()`)
   - `app/src/main/java/app/veyra/player/di/AppModule.kt` (11-arg `LibraryViewModel` + `SportsRepository` + tighter OkHttp 10s/15s timeouts)
@@ -26,7 +27,8 @@
   - `app/src/main/java/app/veyra/player/data/iptv/{M3uParser,ChannelsRepository}.kt`, `data/radio/RadioRepository.kt`, `data/media/{AudioLanguageResolver,FileManagerHelper,MediaLibraryRepository}.kt`
 - Theme & UI:
   - `app/src/main/java/app/veyra/player/ui/theme/VeyraTheme.kt` (`AppThemeMode`, `BitStreamPalette`, `DarkBitStreamPalette`, `LightBitStreamPalette`, `LocalBitStreamPalette`, observable `VeyraColors` + `ON_RESUME` palette re-apply for `forceDark` Player exits)
-  - `app/src/main/java/app/veyra/player/ui/components/VeyraLogo.kt` (orange-coral pixel B+Play)
+  - `app/src/main/java/app/veyra/player/ui/components/{VeyraLogo,BitStream3D}.kt` (orange-coral pixel B+Play; reusable 3D sculpted dropdown menus, dialogs, pill buttons & cards)
+  - `app/src/main/java/app/veyra/player/data/media/FileManagerHelper.kt` (added `shareMultipleFiles` via `ACTION_SEND_MULTIPLE` + `moveMultipleToRecycleBin`)
   - `app/src/main/java/app/veyra/player/ui/library/{LibraryViewModel,LibraryScreen,AudioTab,SportsTab,ChannelsTab,RadioTab}.kt` (8 dynamic tabs, `SortMenuPill` sorting both video & audio inside folders, responsive adaptive grid/row inside folders & on main Folders page, `#FF9933` bars, swipe-down-to-stop / swipe-up-to-open / swipe-skip `FloatingMiniPlayerBar`)
   - `app/src/main/java/app/veyra/player/ui/MainActivity.kt`, `ui/settings/{SettingsActivity,SettingsScreen}.kt`, `ui/trash/RecycleBinActivity.kt` (dynamic `SystemBarStyle`, Theme selector, `Show Live Sports tab`)
   - `app/src/main/java/app/veyra/player/ui/player/{PlayerActivity,PlayerGestureOverlay,PlayerSheets}.kt` (`holder.surface` detach, `navigatingToSettings` guard, `onStop()` hard stop for live TV/Sports & BG-off, custom slim `#FF9933` `BitStreamSeekBar`, 3D `TransportButton3D` / `PrimaryPlayButton3D` / `TactilePill3D` / `FitTogglePill`, top-band swipe-down minimize + two-finger tap play/pause)
@@ -43,10 +45,10 @@
 - Next ideas: audio equalizer/FX, EPG guide, chapter markers, A–B loop.
 
 ## 5. Latest Build & Release Info
-- **Version**: `v1.3.0` (`versionCode = 13000`)
+- **Version**: `v1.4.0` (`versionCode = 14000`)
 - **APKs**:
-  - `BitStream-v1.3.0-arm64-v8a.apk`: `30,233,061` bytes (28.8 MB)
-  - `BitStream-v1.3.0-armeabi-v7a.apk`: `27,913,829` bytes (26.6 MB)
+  - `BitStream-v1.4.0-arm64-v8a.apk`: `30,246,117` bytes (28.8 MB)
+  - `BitStream-v1.4.0-armeabi-v7a.apk`: `27,926,885` bytes (26.6 MB)
 - **Repository**: https://github.com/RayAashish/BitStream
-- **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.3.0/BitStream-v1.3.0-arm64-v8a.apk
-- **Release Commit**: `930d1a9` (tag `v1.3.0`)
+- **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.4.0/BitStream-v1.4.0-arm64-v8a.apk
+- **Release Commit**: _updating after push_

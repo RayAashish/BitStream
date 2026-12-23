@@ -43,6 +43,7 @@ import app.veyra.player.engine.AspectMode
 import app.veyra.player.engine.DecoderMode
 import app.veyra.player.engine.PlayerState
 import app.veyra.player.engine.TrackInfo
+import app.veyra.player.ui.theme.LocalBitStreamPalette
 import app.veyra.player.ui.theme.VeyraColors
 import app.veyra.player.util.formatBitrate
 import kotlin.math.roundToInt
@@ -196,7 +197,7 @@ fun SubtitleSheet(
                 value = state.subtitleScale,
                 onValueChange = onScaleChange,
                 valueRange = 0.4f..3.0f,
-                colors = SliderDefaults.colors(thumbColor = VeyraColors.ProgressOrange, activeTrackColor = VeyraColors.ProgressOrange, inactiveTrackColor = Color(0x3DFFFFFF)),
+                colors = SliderDefaults.colors(thumbColor = VeyraColors.ProgressOrange, activeTrackColor = VeyraColors.ProgressOrange, inactiveTrackColor = LocalBitStreamPalette.current.progressTrack),
             )
 
             Text("Vertical Position (${state.subtitlePosY}%)", style = MaterialTheme.typography.titleSmall)
@@ -204,7 +205,7 @@ fun SubtitleSheet(
                 value = state.subtitlePosY.toFloat(),
                 onValueChange = { onPosYChange(it.roundToInt()) },
                 valueRange = 10f..100f,
-                colors = SliderDefaults.colors(thumbColor = VeyraColors.ProgressOrange, activeTrackColor = VeyraColors.ProgressOrange, inactiveTrackColor = Color(0x3DFFFFFF)),
+                colors = SliderDefaults.colors(thumbColor = VeyraColors.ProgressOrange, activeTrackColor = VeyraColors.ProgressOrange, inactiveTrackColor = LocalBitStreamPalette.current.progressTrack),
             )
         }
     }
@@ -238,7 +239,7 @@ fun SpeedSheet(
                 value = speed,
                 onValueChange = { onSpeedChange((it * 20).roundToInt() / 20f) },
                 valueRange = 0.25f..4.0f,
-                colors = SliderDefaults.colors(thumbColor = VeyraColors.ProgressOrange, activeTrackColor = VeyraColors.ProgressOrange, inactiveTrackColor = Color(0x3DFFFFFF)),
+                colors = SliderDefaults.colors(thumbColor = VeyraColors.ProgressOrange, activeTrackColor = VeyraColors.ProgressOrange, inactiveTrackColor = LocalBitStreamPalette.current.progressTrack),
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 presets.forEach { preset ->

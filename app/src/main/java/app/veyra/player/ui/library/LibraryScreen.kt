@@ -39,7 +39,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
@@ -54,15 +58,14 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SportsCricket
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.ViewAgenda
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -108,6 +111,12 @@ import app.veyra.player.data.model.SortOrder
 import app.veyra.player.data.model.SportStreamItem
 import app.veyra.player.data.model.VideoItem
 import app.veyra.player.data.youtube.YouTubeStreamExtractor
+import app.veyra.player.ui.components.BitStream3DCard
+import app.veyra.player.ui.components.BitStream3DDialog
+import app.veyra.player.ui.components.BitStream3DDropdownMenu
+import app.veyra.player.ui.components.BitStream3DMenuDivider
+import app.veyra.player.ui.components.BitStream3DMenuItem
+import app.veyra.player.ui.components.BitStream3DPillButton
 import app.veyra.player.ui.components.BitStreamLogoMark
 import app.veyra.player.ui.theme.LocalBitStreamPalette
 import app.veyra.player.ui.theme.VeyraColors
@@ -176,8 +185,12 @@ fun LibraryScreen(
     var showSearch by remember { mutableStateOf(false) }
     var showAddStreamDialog by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
+    var showBulkDeleteDialog by remember { mutableStateOf(false) }
     var infoVideo by remember { mutableStateOf<VideoItem?>(null) }
     var renameTarget by remember { mutableStateOf<RenameTarget?>(null) }
+    var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val inSelectionMode = selectedUris.isNotEmpty()
 
     LaunchedEffect(toastMsg) {
         toastMsg?.let {
@@ -190,11 +203,38 @@ fun LibraryScreen(
         openedFolderPath?.let { path -> folders.firstOrNull { it.path == path } }
     }
 
-    BackHandler(enabled = showSearch) {
+    LaunchedEffect(selectedTab, openedFolderPath) {
+        selectedUris = emptySet()
+    }
+
+    fun toggleSelection(uri: String) {
+        selectedUris = if (uri in selectedUris) selectedUris - uri else selectedUris + uri
+    }
+
+    val selectableVideos: List<VideoItem> = when {
+        activeFolder != null -> activeFolder.videos
+        selectedTab == LibraryTab.VIDEOS -> allVideos
+        else -> emptyList()
+    }
+    val selectableAudios: List<AudioItem> = when {
+        activeFolder != null && prefs.showAudioTab -> activeFolder.audios
+        selectedTab == LibraryTab.AUDIO -> allAudios
+        else -> emptyList()
+    }
+    val allSelectableUris = remember(selectableVideos, selectableAudios) {
+        (selectableVideos.map { it.uri } + selectableAudios.map { it.uri }).toSet()
+    }
+    val selectedVideos = remember(selectableVideos, selectedUris) { selectableVideos.filter { it.uri in selectedUris } }
+    val selectedAudios = remember(selectableAudios, selectedUris) { selectableAudios.filter { it.uri in selectedUris } }
+
+    BackHandler(enabled = inSelectionMode) {
+        selectedUris = emptySet()
+    }
+    BackHandler(enabled = !inSelectionMode && showSearch) {
         showSearch = false
         viewModel.setSearchQuery("")
     }
-    BackHandler(enabled = !showSearch && activeFolder != null) {
+    BackHandler(enabled = !inSelectionMode && !showSearch && activeFolder != null) {
         viewModel.openFolder(null)
     }
 
@@ -217,6 +257,37 @@ fun LibraryScreen(
                     .background(MaterialTheme.colorScheme.background)
                     .statusBarsPadding(),
             ) {
+                if (inSelectionMode) {
+                    val palette = LocalBitStreamPalette.current
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(palette.surface1)
+                            .border(1.dp, palette.progressOrange.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { selectedUris = emptySet() }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancel selection", tint = palette.textPrimary)
+                        }
+                        Text(
+                            text = "${selectedUris.size} selected",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = palette.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val allSelected = allSelectableUris.isNotEmpty() && selectedUris.size >= allSelectableUris.size
+                        TextButton(onClick = {
+                            selectedUris = if (allSelected) emptySet() else allSelectableUris
+                        }) {
+                            Icon(Icons.Rounded.DoneAll, contentDescription = null, tint = palette.progressOrange, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(if (allSelected) "None" else "All", color = palette.progressOrange, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                } else {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -252,11 +323,13 @@ fun LibraryScreen(
                         IconButton(onClick = { showTopMenu = true }) {
                             Icon(Icons.Rounded.Settings, contentDescription = "Menu", tint = VeyraColors.TextPrimary.copy(alpha = 0.9f))
                         }
-                        DropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }, containerColor = VeyraColors.Surface2) {
-                            DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Rounded.Settings, null, modifier = Modifier.size(18.dp)) }, onClick = { showTopMenu = false; onOpenSettings() })
-                            DropdownMenuItem(text = { Text("Recycle Bin") }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(18.dp)) }, onClick = { showTopMenu = false; onOpenRecycleBin() })
+                        BitStream3DDropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }) {
+                            BitStream3DMenuItem("Settings", leadingIcon = Icons.Rounded.Settings, onClick = { showTopMenu = false; onOpenSettings() })
+                            BitStream3DMenuDivider()
+                            BitStream3DMenuItem("Recycle Bin", leadingIcon = Icons.Rounded.DeleteOutline, onClick = { showTopMenu = false; onOpenRecycleBin() })
                         }
                     }
+                }
                 }
 
                 AnimatedVisibility(visible = showSearch) {
@@ -311,8 +384,58 @@ fun LibraryScreen(
             }
         },
         bottomBar = {
-            // Persistent minimized floating player bar across ALL Home tabs whenever audio/bg playback is active
-            if (playerState.hasMedia && (playerState.isAudioMode || prefs.backgroundAudioEnabled)) {
+            if (inSelectionMode) {
+                Box(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    BitStream3DCard(cornerRadius = 22.dp, bevelHeight = 4.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SelectionActionButton(
+                                icon = Icons.Rounded.Share,
+                                label = "Share",
+                                onClick = {
+                                    val shareList = selectedVideos.map { Triple(it.uri, it.filePath, it.mimeType) } +
+                                        selectedAudios.map { Triple(it.uri, it.filePath, "audio/*") }
+                                    viewModel.shareMultipleFiles(shareList)
+                                    selectedUris = emptySet()
+                                },
+                            )
+                            if (selectedVideos.isNotEmpty()) {
+                                val allDone = selectedVideos.all { it.isCompleted }
+                                SelectionActionButton(
+                                    icon = Icons.Rounded.Visibility,
+                                    label = if (allDone) "Unwatch" else "Watched",
+                                    onClick = {
+                                        viewModel.markMultipleCompleted(selectedVideos, !allDone)
+                                        selectedUris = emptySet()
+                                    },
+                                )
+                            }
+                            if (selectedUris.size == 1) {
+                                SelectionActionButton(
+                                    icon = Icons.Rounded.Edit,
+                                    label = "Rename",
+                                    onClick = {
+                                        val v = selectedVideos.firstOrNull()
+                                        val a = selectedAudios.firstOrNull()
+                                        if (v != null) renameTarget = RenameTarget.MediaFile(v.filePath, v.displayName)
+                                        else if (a != null) renameTarget = RenameTarget.MediaFile(a.filePath, a.displayName)
+                                        selectedUris = emptySet()
+                                    },
+                                )
+                            }
+                            SelectionActionButton(
+                                icon = Icons.Rounded.DeleteOutline,
+                                label = "Delete",
+                                destructive = true,
+                                onClick = { showBulkDeleteDialog = true },
+                            )
+                        }
+                    }
+                }
+            } else if (playerState.hasMedia && (playerState.isAudioMode || prefs.backgroundAudioEnabled)) {
                 Box(modifier = Modifier.background(Color.Transparent).navigationBarsPadding()) {
                     FloatingMiniPlayerBar(
                         state = playerState,
@@ -369,10 +492,15 @@ fun LibraryScreen(
                         sortOrder = prefs.sortOrder,
                         thumbnailLoader = viewModel.thumbnailLoader,
                         playerState = playerState,
+                        selectionMode = inSelectionMode,
+                        selectedUris = selectedUris,
+                        onToggleSelect = ::toggleSelection,
+                        onEnterSelectMode = { toggleSelection(it) },
                         onToggleGrid = viewModel::toggleGridView,
                         onSelectSort = viewModel::setSortOrder,
                         onPlayVideo = { video, fromStart ->
-                            onLaunchPlayer(
+                            if (inSelectionMode) toggleSelection(video.uri)
+                            else onLaunchPlayer(
                                 video.uri, video.title, video.folderName, null, video.folderPath,
                                 "VIDEO", false, false, fromStart, "", "",
                                 ArrayList(activeFolder.videos.map { it.uri }),
@@ -425,7 +553,7 @@ fun LibraryScreen(
                             ) {
                                 Text("VIDEOS · ${allVideos.size}", style = MaterialTheme.typography.labelMedium, color = VeyraColors.TextSecondary)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Sort: ${prefs.sortOrder.label}", style = MaterialTheme.typography.labelMedium, color = VeyraColors.TextPrimary, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = viewModel::cycleSortOrder).padding(horizontal = 8.dp, vertical = 4.dp))
+                                    SortMenuPill(selected = prefs.sortOrder, onSelect = viewModel::setSortOrder)
                                     IconButton(onClick = viewModel::toggleGridView, modifier = Modifier.size(32.dp)) {
                                         Icon(if (prefs.gridView) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView, contentDescription = "Toggle layout", tint = VeyraColors.TextSecondary, modifier = Modifier.size(18.dp))
                                     }
@@ -435,8 +563,13 @@ fun LibraryScreen(
                                 videos = allVideos,
                                 gridView = prefs.gridView,
                                 thumbnailLoader = viewModel.thumbnailLoader,
+                                selectionMode = inSelectionMode,
+                                selectedUris = selectedUris,
+                                onToggleSelect = ::toggleSelection,
+                                onEnterSelectMode = { toggleSelection(it) },
                                 onPlay = { video, fromStart ->
-                                    onLaunchPlayer(
+                                    if (inSelectionMode) toggleSelection(video.uri)
+                                    else onLaunchPlayer(
                                         video.uri, video.title, video.folderName, null, video.folderPath,
                                         "VIDEO", false, false, fromStart, "", "",
                                         ArrayList(allVideos.map { it.uri }),
@@ -459,10 +592,14 @@ fun LibraryScreen(
                         audios = allAudios,
                         sortOrder = prefs.audioSortOrder,
                         playerState = playerState,
+                        selectionMode = inSelectionMode,
+                        selectedUris = selectedUris,
                         onPlayAll = { launchAudioList(allAudios, 0, shuffle = false) },
                         onShuffle = { launchAudioList(allAudios, 0, shuffle = true) },
                         onCycleSort = viewModel::cycleAudioSortOrder,
                         onPlayTrack = { idx -> launchAudioList(allAudios, idx, shuffle = false) },
+                        onToggleSelect = { toggleSelection(it.uri) },
+                        onEnterSelectMode = { toggleSelection(it.uri) },
                         onRenameAudio = { renameTarget = RenameTarget.MediaFile(it.filePath, it.displayName) },
                         onShareAudio = { viewModel.shareFile(it.uri, it.filePath, "audio/*") },
                         onDeleteAudio = { viewModel.moveToRecycleBin(it.uri, it.filePath, it.displayName, "audio/*") },
@@ -579,6 +716,35 @@ fun LibraryScreen(
                 renameTarget = null
             },
         )
+    }
+
+    if (showBulkDeleteDialog) {
+        val count = selectedVideos.size + selectedAudios.size
+        BitStream3DDialog(
+            title = "Move $count ${if (count == 1) "item" else "items"} to Recycle Bin?",
+            onDismissRequest = { showBulkDeleteDialog = false },
+            buttons = {
+                BitStream3DPillButton("Cancel", onClick = { showBulkDeleteDialog = false })
+                Spacer(Modifier.width(10.dp))
+                BitStream3DPillButton(
+                    label = "Move to Bin",
+                    destructive = true,
+                    onClick = {
+                        val batch = selectedVideos.map { Triple(it.uri, it.filePath, it.displayName) to it.mimeType } +
+                            selectedAudios.map { Triple(it.uri, it.filePath, it.displayName) to "audio/*" }
+                        viewModel.moveMultipleToRecycleBin(batch)
+                        selectedUris = emptySet()
+                        showBulkDeleteDialog = false
+                    },
+                )
+            },
+        ) {
+            Text(
+                "Selected files will be moved safely to BitStream's Recycle Bin and can be restored anytime.",
+                color = VeyraColors.TextSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 
     infoVideo?.let { video -> VideoInfoSheet(video = video, onDismiss = { infoVideo = null }) }
@@ -749,6 +915,28 @@ private fun FoldersTabContent(
 }
 
 @Composable
+private fun SelectionActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val palette = LocalBitStreamPalette.current
+    val tint = if (destructive) palette.danger else palette.textPrimary
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tint, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
 private fun SortMenuPill(selected: SortOrder, onSelect: (SortOrder) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -761,16 +949,12 @@ private fun SortMenuPill(selected: SortOrder, onSelect: (SortOrder) -> Unit) {
                 .clickable { expanded = true }
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = VeyraColors.Surface2) {
+        BitStream3DDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, minWidth = 158.dp) {
             SortOrder.entries.forEach { order ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = if (order == selected) "✓ ${order.label}" else order.label,
-                            color = if (order == selected) VeyraColors.ProgressOrange else VeyraColors.TextPrimary,
-                            fontWeight = if (order == selected) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    },
+                BitStream3DMenuItem(
+                    text = order.label,
+                    selected = order == selected,
+                    leadingIcon = if (order == selected) Icons.Rounded.Check else null,
                     onClick = {
                         expanded = false
                         onSelect(order)
@@ -857,9 +1041,10 @@ private fun FolderCard(folder: MediaFolder, showAudio: Boolean, onClick: () -> U
                 IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Rounded.MoreVert, contentDescription = "Folder actions", tint = VeyraColors.TextTertiary, modifier = Modifier.size(18.dp))
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = VeyraColors.Surface2) {
-                    DropdownMenuItem(text = { Text("Open") }, onClick = { menuOpen = false; onClick() })
-                    DropdownMenuItem(text = { Text("Rename folder") }, onClick = { menuOpen = false; onRename() })
+                BitStream3DDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, minWidth = 160.dp) {
+                    BitStream3DMenuItem("Open", leadingIcon = Icons.Rounded.FolderOpen, onClick = { menuOpen = false; onClick() })
+                    BitStream3DMenuDivider()
+                    BitStream3DMenuItem("Rename folder", leadingIcon = Icons.Rounded.Edit, onClick = { menuOpen = false; onRename() })
                 }
             }
         }
@@ -888,9 +1073,10 @@ private fun FolderGridCard(folder: MediaFolder, showAudio: Boolean, onClick: () 
                 IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Rounded.MoreVert, contentDescription = "Folder actions", tint = VeyraColors.TextTertiary, modifier = Modifier.size(18.dp))
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = VeyraColors.Surface2) {
-                    DropdownMenuItem(text = { Text("Open") }, onClick = { menuOpen = false; onClick() })
-                    DropdownMenuItem(text = { Text("Rename folder") }, onClick = { menuOpen = false; onRename() })
+                BitStream3DDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, minWidth = 160.dp) {
+                    BitStream3DMenuItem("Open", leadingIcon = Icons.Rounded.FolderOpen, onClick = { menuOpen = false; onClick() })
+                    BitStream3DMenuDivider()
+                    BitStream3DMenuItem("Rename folder", leadingIcon = Icons.Rounded.Edit, onClick = { menuOpen = false; onRename() })
                 }
             }
         }
@@ -921,6 +1107,10 @@ private fun FolderDetailContent(
     sortOrder: SortOrder,
     thumbnailLoader: ThumbnailLoader,
     playerState: app.veyra.player.engine.PlayerState,
+    selectionMode: Boolean,
+    selectedUris: Set<String>,
+    onToggleSelect: (String) -> Unit,
+    onEnterSelectMode: (String) -> Unit,
     onToggleGrid: () -> Unit,
     onSelectSort: (SortOrder) -> Unit,
     onPlayVideo: (VideoItem, Boolean) -> Unit,
@@ -962,7 +1152,10 @@ private fun FolderDetailContent(
                                 Box(modifier = Modifier.weight(1f)) {
                                     VideoGridCard(
                                         video, thumbnailLoader,
-                                        { onPlayVideo(video, false) }, { onPlayVideo(video, true) },
+                                        selectionMode, video.uri in selectedUris,
+                                        { onEnterSelectMode(video.uri) },
+                                        { if (selectionMode) onToggleSelect(video.uri) else onPlayVideo(video, false) },
+                                        { onPlayVideo(video, true) },
                                         { onRenameVideo(video) }, { onShareVideo(video) }, { onDeleteVideo(video) },
                                         { onMarkCompleted(video.uri, !video.isCompleted) }, { onResetProgress(video.uri) }, { onShowInfo(video) },
                                     )
@@ -973,7 +1166,15 @@ private fun FolderDetailContent(
                     }
                 } else {
                     items(folder.videos, key = { it.uri }) { video ->
-                        VideoListRow(video, thumbnailLoader, { onPlayVideo(video, false) }, { onPlayVideo(video, true) }, { onRenameVideo(video) }, { onShareVideo(video) }, { onDeleteVideo(video) }, { onMarkCompleted(video.uri, !video.isCompleted) }, { onResetProgress(video.uri) }, { onShowInfo(video) })
+                        VideoListRow(
+                            video, thumbnailLoader,
+                            selectionMode, video.uri in selectedUris,
+                            { onEnterSelectMode(video.uri) },
+                            { if (selectionMode) onToggleSelect(video.uri) else onPlayVideo(video, false) },
+                            { onPlayVideo(video, true) },
+                            { onRenameVideo(video) }, { onShareVideo(video) }, { onDeleteVideo(video) },
+                            { onMarkCompleted(video.uri, !video.isCompleted) }, { onResetProgress(video.uri) }, { onShowInfo(video) },
+                        )
                     }
                 }
             }
@@ -985,7 +1186,19 @@ private fun FolderDetailContent(
                     }
                 }
                 itemsIndexed(folder.audios, key = { _, a -> a.uri }) { idx, audio ->
-                    AudioTrackRow(audio, listOf(VeyraColors.AudioBlue, VeyraColors.AudioPlum, VeyraColors.AudioSage)[idx % 3], playerState.isAudioMode && playerState.mediaUri == audio.uri, { onPlayAudio(idx) }, { onRenameAudio(audio) }, { onShareAudio(audio) }, { onDeleteAudio(audio) })
+                    AudioTrackRow(
+                        audio,
+                        listOf(VeyraColors.AudioBlue, VeyraColors.AudioPlum, VeyraColors.AudioSage)[idx % 3],
+                        playerState.isAudioMode && playerState.mediaUri == audio.uri,
+                        selectionMode = selectionMode,
+                        isSelected = audio.uri in selectedUris,
+                        onClick = { if (selectionMode) onToggleSelect(audio.uri) else onPlayAudio(idx) },
+                        onLongClick = { onEnterSelectMode(audio.uri) },
+                        onSelect = { onEnterSelectMode(audio.uri) },
+                        onRename = { onRenameAudio(audio) },
+                        onShare = { onShareAudio(audio) },
+                        onDelete = { onDeleteAudio(audio) },
+                    )
                 }
             }
         }
@@ -1005,6 +1218,10 @@ private fun VideoCollectionContent(
     videos: List<VideoItem>,
     gridView: Boolean,
     thumbnailLoader: ThumbnailLoader,
+    selectionMode: Boolean,
+    selectedUris: Set<String>,
+    onToggleSelect: (String) -> Unit,
+    onEnterSelectMode: (String) -> Unit,
     onPlay: (VideoItem, Boolean) -> Unit,
     onRename: (VideoItem) -> Unit,
     onShare: (VideoItem) -> Unit,
@@ -1016,13 +1233,29 @@ private fun VideoCollectionContent(
     if (gridView) {
         LazyVerticalGrid(columns = GridCells.Adaptive(164.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize()) {
             items(videos, key = { it.uri }) { video ->
-                VideoGridCard(video, thumbnailLoader, { onPlay(video, false) }, { onPlay(video, true) }, { onRename(video) }, { onShare(video) }, { onDelete(video) }, { onMarkCompleted(video.uri, !video.isCompleted) }, { onResetProgress(video.uri) }, { onShowInfo(video) })
+                VideoGridCard(
+                    video, thumbnailLoader,
+                    selectionMode, video.uri in selectedUris,
+                    { onEnterSelectMode(video.uri) },
+                    { if (selectionMode) onToggleSelect(video.uri) else onPlay(video, false) },
+                    { onPlay(video, true) },
+                    { onRename(video) }, { onShare(video) }, { onDelete(video) },
+                    { onMarkCompleted(video.uri, !video.isCompleted) }, { onResetProgress(video.uri) }, { onShowInfo(video) },
+                )
             }
         }
     } else {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
             items(videos, key = { it.uri }) { video ->
-                VideoListRow(video, thumbnailLoader, { onPlay(video, false) }, { onPlay(video, true) }, { onRename(video) }, { onShare(video) }, { onDelete(video) }, { onMarkCompleted(video.uri, !video.isCompleted) }, { onResetProgress(video.uri) }, { onShowInfo(video) })
+                VideoListRow(
+                    video, thumbnailLoader,
+                    selectionMode, video.uri in selectedUris,
+                    { onEnterSelectMode(video.uri) },
+                    { if (selectionMode) onToggleSelect(video.uri) else onPlay(video, false) },
+                    { onPlay(video, true) },
+                    { onRename(video) }, { onShare(video) }, { onDelete(video) },
+                    { onMarkCompleted(video.uri, !video.isCompleted) }, { onResetProgress(video.uri) }, { onShowInfo(video) },
+                )
             }
         }
     }
@@ -1037,20 +1270,20 @@ private fun VideoThumbnail(video: VideoItem, thumbnailLoader: ThumbnailLoader, m
         val loaded = bitmap
         if (loaded != null) Image(bitmap = loaded.asImageBitmap(), contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else Box(modifier = Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF1A2029), Color(0xFF101318)))), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = VeyraColors.TextTertiary, modifier = Modifier.size(26.dp))
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(26.dp))
         }
         if (video.isNew) {
-            Box(modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(5.dp)).background(VeyraColors.Accent).padding(horizontal = 5.dp, vertical = 2.dp)) {
-                Text("NEW", style = MaterialTheme.typography.labelSmall, color = VeyraColors.OnAccent)
+            Box(modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xF0FFFFFF)).padding(horizontal = 5.dp, vertical = 2.dp)) {
+                Text("NEW", style = MaterialTheme.typography.labelSmall, color = Color(0xFF0C0E12))
             }
         }
         val isUhd = video.resolutionTag == "4K" || video.resolutionTag == "8K"
-        Box(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(5.dp)).background(if (isUhd) Color(0xCC241C08) else Color(0xBF000000)).border(0.5.dp, if (isUhd) VeyraColors.Amber.copy(alpha = 0.7f) else VeyraColors.Hairline, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 2.dp)) {
-            Text(video.resolutionTag, style = MaterialTheme.typography.labelSmall, color = if (isUhd) VeyraColors.Amber else VeyraColors.TextPrimary)
+        Box(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(5.dp)).background(if (isUhd) Color(0xCC241C08) else Color(0xBF000000)).border(0.5.dp, if (isUhd) VeyraColors.Amber.copy(alpha = 0.7f) else Color(0x33FFFFFF), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 2.dp)) {
+            Text(video.resolutionTag, style = MaterialTheme.typography.labelSmall, color = if (isUhd) Color(0xFFFFC14D) else Color.White)
         }
         if (video.durationMs > 0L) {
             Box(modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xD6000000)).padding(horizontal = 5.dp, vertical = 2.dp)) {
-                Text(formatMs(video.durationMs), style = MaterialTheme.typography.labelSmall, color = VeyraColors.TextPrimary)
+                Text(formatMs(video.durationMs), style = MaterialTheme.typography.labelSmall, color = Color.White)
             }
         }
         if (video.progressFraction > 0.01f) {
@@ -1064,14 +1297,21 @@ private fun VideoThumbnail(video: VideoItem, thumbnailLoader: ThumbnailLoader, m
 @Composable
 private fun VideoListRow(
     video: VideoItem, thumbnailLoader: ThumbnailLoader,
+    selectionMode: Boolean, isSelected: Boolean, onEnterSelect: () -> Unit,
     onPlay: () -> Unit, onPlayFromStart: () -> Unit, onRename: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
     onMarkCompleted: () -> Unit, onResetProgress: () -> Unit, onShowInfo: () -> Unit,
 ) {
+    val palette = LocalBitStreamPalette.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(VeyraColors.Surface1).border(1.dp, VeyraColors.Hairline, RoundedCornerShape(16.dp))
-            .combinedClickable(onClick = onPlay, onLongClick = { menuExpanded = true }).padding(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (isSelected) palette.progressOrange.copy(alpha = if (palette.isDark) 0.14f else 0.10f) else palette.surface1)
+            .border(if (isSelected) 1.5.dp else 1.dp, if (isSelected) palette.progressOrange else palette.hairline, RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = onPlay, onLongClick = onEnterSelect)
+            .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         VideoThumbnail(video = video, thumbnailLoader = thumbnailLoader, modifier = Modifier.width(132.dp).aspectRatio(16f / 9f))
@@ -1082,12 +1322,16 @@ private fun VideoListRow(
             val ext = video.displayName.substringAfterLast('.', "").uppercase()
             Text(listOfNotNull(ext.takeIf { it.isNotBlank() && it.length <= 5 }, formatFileSize(video.sizeBytes), if (video.isHidden) "Hidden" else null).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (video.resumePositionMs > 3_000L && !video.isCompleted) {
-                Spacer(Modifier.height(3.dp)); Text("Resume at ${formatMs(video.resumePositionMs)}", style = MaterialTheme.typography.labelSmall, color = VeyraColors.TextPrimary)
+                Spacer(Modifier.height(3.dp)); Text("Resume at ${formatMs(video.resumePositionMs)}", style = MaterialTheme.typography.labelSmall, color = VeyraColors.ProgressOrange)
             }
         }
-        Box {
-            IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Options", tint = VeyraColors.TextTertiary) }
-            VideoContextMenu(menuExpanded, video.isCompleted, video.resumePositionMs > 0L, { menuExpanded = false }, { menuExpanded = false; onPlayFromStart() }, { menuExpanded = false; onRename() }, { menuExpanded = false; onShare() }, { menuExpanded = false; onDelete() }, { menuExpanded = false; onMarkCompleted() }, { menuExpanded = false; onResetProgress() }, { menuExpanded = false; onShowInfo() })
+        if (selectionMode) {
+            SelectionCheckCircle(isSelected = isSelected, modifier = Modifier.padding(end = 6.dp))
+        } else {
+            Box {
+                IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Options", tint = VeyraColors.TextTertiary) }
+                VideoContextMenu(menuExpanded, video.isCompleted, video.resumePositionMs > 0L, { menuExpanded = false }, { menuExpanded = false; onEnterSelect() }, { menuExpanded = false; onPlayFromStart() }, { menuExpanded = false; onRename() }, { menuExpanded = false; onShare() }, { menuExpanded = false; onDelete() }, { menuExpanded = false; onMarkCompleted() }, { menuExpanded = false; onResetProgress() }, { menuExpanded = false; onShowInfo() })
+            }
         }
     }
 }
@@ -1095,40 +1339,74 @@ private fun VideoListRow(
 @Composable
 private fun VideoGridCard(
     video: VideoItem, thumbnailLoader: ThumbnailLoader,
+    selectionMode: Boolean, isSelected: Boolean, onEnterSelect: () -> Unit,
     onPlay: () -> Unit, onPlayFromStart: () -> Unit, onRename: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
     onMarkCompleted: () -> Unit, onResetProgress: () -> Unit, onShowInfo: () -> Unit,
 ) {
+    val palette = LocalBitStreamPalette.current
     var menuExpanded by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(VeyraColors.Surface1).border(1.dp, VeyraColors.Hairline, RoundedCornerShape(16.dp)).combinedClickable(onClick = onPlay, onLongClick = { menuExpanded = true })) {
-        VideoThumbnail(video = video, thumbnailLoader = thumbnailLoader, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (isSelected) palette.progressOrange.copy(alpha = if (palette.isDark) 0.14f else 0.10f) else palette.surface1)
+            .border(if (isSelected) 1.5.dp else 1.dp, if (isSelected) palette.progressOrange else palette.hairline, RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = onPlay, onLongClick = onEnterSelect),
+    ) {
+        Box {
+            VideoThumbnail(video = video, thumbnailLoader = thumbnailLoader, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f))
+            if (selectionMode) {
+                SelectionCheckCircle(isSelected = isSelected, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
+            }
+        }
         Row(modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(video.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(formatFileSize(video.sizeBytes), style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextTertiary)
             }
-            Box {
-                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(28.dp)) { Icon(Icons.Rounded.MoreVert, contentDescription = "Options", tint = VeyraColors.TextTertiary, modifier = Modifier.size(18.dp)) }
-                VideoContextMenu(menuExpanded, video.isCompleted, video.resumePositionMs > 0L, { menuExpanded = false }, { menuExpanded = false; onPlayFromStart() }, { menuExpanded = false; onRename() }, { menuExpanded = false; onShare() }, { menuExpanded = false; onDelete() }, { menuExpanded = false; onMarkCompleted() }, { menuExpanded = false; onResetProgress() }, { menuExpanded = false; onShowInfo() })
+            if (!selectionMode) {
+                Box {
+                    IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(28.dp)) { Icon(Icons.Rounded.MoreVert, contentDescription = "Options", tint = VeyraColors.TextTertiary, modifier = Modifier.size(18.dp)) }
+                    VideoContextMenu(menuExpanded, video.isCompleted, video.resumePositionMs > 0L, { menuExpanded = false }, { menuExpanded = false; onEnterSelect() }, { menuExpanded = false; onPlayFromStart() }, { menuExpanded = false; onRename() }, { menuExpanded = false; onShare() }, { menuExpanded = false; onDelete() }, { menuExpanded = false; onMarkCompleted() }, { menuExpanded = false; onResetProgress() }, { menuExpanded = false; onShowInfo() })
+                }
             }
         }
     }
 }
 
 @Composable
+private fun SelectionCheckCircle(isSelected: Boolean, modifier: Modifier = Modifier) {
+    val palette = LocalBitStreamPalette.current
+    Box(
+        modifier = modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(if (isSelected) palette.progressOrange else Color(0x66000000))
+            .border(2.dp, if (isSelected) palette.progressOrange else Color.White.copy(alpha = 0.85f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isSelected) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(15.dp))
+    }
+}
+
+@Composable
 private fun VideoContextMenu(
     expanded: Boolean, isCompleted: Boolean, hasProgress: Boolean, onDismiss: () -> Unit,
-    onPlayFromStart: () -> Unit, onRename: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
+    onSelect: () -> Unit, onPlayFromStart: () -> Unit, onRename: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
     onMarkCompleted: () -> Unit, onResetProgress: () -> Unit, onShowInfo: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = VeyraColors.Surface2) {
-        DropdownMenuItem(text = { Text("Play from start") }, onClick = onPlayFromStart)
-        DropdownMenuItem(text = { Text("Rename") }, onClick = onRename)
-        DropdownMenuItem(text = { Text("Share") }, onClick = onShare)
-        DropdownMenuItem(text = { Text(if (isCompleted) "Mark unwatched" else "Mark watched") }, onClick = onMarkCompleted)
-        if (hasProgress) DropdownMenuItem(text = { Text("Clear resume point") }, onClick = onResetProgress)
-        DropdownMenuItem(text = { Text("Media details") }, leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp)) }, onClick = onShowInfo)
-        DropdownMenuItem(text = { Text("Move to Recycle Bin", color = VeyraColors.Rose) }, onClick = onDelete)
+    BitStream3DDropdownMenu(expanded = expanded, onDismissRequest = onDismiss, minWidth = 200.dp) {
+        BitStream3DMenuItem("Play from start", leadingIcon = Icons.Rounded.PlayArrow, onClick = onPlayFromStart)
+        BitStream3DMenuItem("Select", leadingIcon = Icons.Rounded.CheckBox, onClick = onSelect)
+        BitStream3DMenuDivider()
+        BitStream3DMenuItem("Rename", leadingIcon = Icons.Rounded.Edit, onClick = onRename)
+        BitStream3DMenuItem("Share", leadingIcon = Icons.Rounded.Share, onClick = onShare)
+        BitStream3DMenuItem(if (isCompleted) "Mark unwatched" else "Mark watched", leadingIcon = Icons.Rounded.Visibility, onClick = onMarkCompleted)
+        if (hasProgress) BitStream3DMenuItem("Clear resume point", leadingIcon = Icons.Rounded.History, onClick = onResetProgress)
+        BitStream3DMenuItem("Media details", leadingIcon = Icons.Rounded.Info, onClick = onShowInfo)
+        BitStream3DMenuDivider()
+        BitStream3DMenuItem("Move to Recycle Bin", leadingIcon = Icons.Rounded.DeleteOutline, destructive = true, onClick = onDelete)
     }
 }
 
@@ -1202,51 +1480,50 @@ private fun AddStreamDialog(onDismiss: () -> Unit, onAdd: (String, String, Strin
     var password by remember { mutableStateOf("") }
     val showAuth = url.trim().lowercase().let { it.startsWith("smb://") || it.startsWith("dav://") || it.startsWith("davs://") }
 
-    AlertDialog(
+    BitStream3DDialog(
+        title = "Add Stream or YouTube URL",
         onDismissRequest = onDismiss,
-        containerColor = VeyraColors.Surface1,
-        title = { Text("Add Stream or YouTube URL", style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = url, onValueChange = { url = it }, label = { Text("Stream / YouTube URL") },
-                    placeholder = { Text("youtube.com · .m3u8 · rtsp:// · smb://", color = VeyraColors.TextTertiary) },
-                    singleLine = true,
-                    trailingIcon = { TextButton(onClick = { clipboard.getText()?.text?.trim()?.takeIf { it.isNotBlank() }?.let { url = it } }) { Text("Paste", color = VeyraColors.Accent, fontSize = 12.sp) } },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Label (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                AnimatedVisibility(visible = showAuth) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password (optional)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                    }
+        buttons = {
+            BitStream3DPillButton("Cancel", onClick = onDismiss)
+            Spacer(Modifier.width(8.dp))
+            BitStream3DPillButton("Save", enabled = url.isNotBlank(), onClick = { onAdd(name, url, username, password) })
+            Spacer(Modifier.width(8.dp))
+            BitStream3DPillButton("Play", primary = true, enabled = url.isNotBlank(), onClick = { onPlayNow(name, url, username, password) })
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = url, onValueChange = { url = it }, label = { Text("Stream / YouTube URL") },
+                placeholder = { Text("youtube.com · .m3u8 · rtsp:// · smb://", color = VeyraColors.TextTertiary) },
+                singleLine = true,
+                trailingIcon = { TextButton(onClick = { clipboard.getText()?.text?.trim()?.takeIf { it.isNotBlank() }?.let { url = it } }) { Text("Paste", color = VeyraColors.ProgressOrange, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) } },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Label (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            AnimatedVisibility(visible = showAuth) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password (optional)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = VeyraColors.TextSecondary) } },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(enabled = url.isNotBlank(), onClick = { onAdd(name, url, username, password) }) { Text("Save", color = VeyraColors.TextPrimary) }
-                Button(enabled = url.isNotBlank(), onClick = { onPlayNow(name, url, username, password) }, colors = ButtonDefaults.buttonColors(containerColor = VeyraColors.Accent, contentColor = VeyraColors.OnAccent)) { Text("Play", fontWeight = FontWeight.SemiBold) }
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
 private fun RenameDialog(initialName: String, title: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var text by remember(initialName) { mutableStateOf(initialName) }
-    AlertDialog(
+    BitStream3DDialog(
+        title = title,
         onDismissRequest = onDismiss,
-        containerColor = VeyraColors.Surface1,
-        title = { Text(title) },
-        text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = VeyraColors.TextSecondary) } },
-        confirmButton = {
-            Button(enabled = text.isNotBlank(), onClick = { onConfirm(text) }, colors = ButtonDefaults.buttonColors(containerColor = VeyraColors.Accent, contentColor = VeyraColors.OnAccent)) { Text("Rename") }
+        buttons = {
+            BitStream3DPillButton("Cancel", onClick = onDismiss)
+            Spacer(Modifier.width(10.dp))
+            BitStream3DPillButton("Rename", primary = true, enabled = text.isNotBlank(), onClick = { onConfirm(text) })
         },
-    )
+    ) {
+        OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    }
 }
 
 @Composable

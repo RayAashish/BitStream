@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.SportsCricket
 import androidx.compose.material.icons.rounded.SportsMma
 import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.SportsTennis
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import app.veyra.player.data.model.LiveMatchScore
 import app.veyra.player.data.model.SportFilter
 import app.veyra.player.data.model.SportStreamItem
+import app.veyra.player.ui.components.BitStream3DDialog
+import app.veyra.player.ui.components.BitStream3DPillButton
 import app.veyra.player.ui.theme.LocalBitStreamPalette
 import coil.compose.AsyncImage
 
@@ -370,60 +371,53 @@ private fun AddSportStreamDialog(
     var selectedTag by remember { mutableStateOf(defaultTag) }
     val tags = listOf("Cricket", "Football", "Basketball", "Tennis", "Motorsport", "Combat")
 
-    AlertDialog(
+    BitStream3DDialog(
+        title = "Add Sports Stream",
         onDismissRequest = onDismiss,
-        containerColor = palette.surface1,
-        title = { Text("Add Sports Stream", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("Stream URL (.m3u8 / HTTP / RTSP)") },
-                    placeholder = { Text("https://example.com/sports.m3u8", color = palette.textTertiary) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Channel / match name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    tags.forEach { tag ->
-                        val active = selectedTag == tag
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (active) palette.accent else palette.surface2,
-                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { selectedTag = tag },
-                        ) {
-                            Text(
-                                text = tag,
-                                color = if (active) palette.onAccent else palette.textSecondary,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                        }
+        buttons = {
+            BitStream3DPillButton("Cancel", onClick = onDismiss)
+            Spacer(Modifier.width(10.dp))
+            BitStream3DPillButton("Add", primary = true, enabled = url.isNotBlank(), onClick = { onAdd(name, url, selectedTag) })
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("Stream URL (.m3u8 / HTTP / RTSP)") },
+                placeholder = { Text("https://example.com/sports.m3u8", color = palette.textTertiary) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Channel / match name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                tags.forEach { tag ->
+                    val active = selectedTag == tag
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (active) palette.accent else palette.surface2,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { selectedTag = tag },
+                    ) {
+                        Text(
+                            text = tag,
+                            color = if (active) palette.onAccent else palette.textSecondary,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
                     }
                 }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = palette.textSecondary) } },
-        confirmButton = {
-            Button(
-                enabled = url.isNotBlank(),
-                onClick = { onAdd(name, url, selectedTag) },
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-            ) {
-                Text("Add", fontWeight = FontWeight.SemiBold)
-            }
-        },
-    )
+        }
+    }
 }
 
 private fun sportIcon(sport: String) = when (sport.lowercase()) {

@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenWith
@@ -78,13 +79,14 @@ import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -139,7 +141,13 @@ import app.veyra.player.engine.PlaybackService
 import app.veyra.player.engine.PlayerState
 import app.veyra.player.engine.QueueEntry
 import app.veyra.player.engine.VeyraPlayerEngine
+import app.veyra.player.ui.components.BitStream3DDialog
+import app.veyra.player.ui.components.BitStream3DDropdownMenu
+import app.veyra.player.ui.components.BitStream3DMenuDivider
+import app.veyra.player.ui.components.BitStream3DMenuItem
+import app.veyra.player.ui.components.BitStream3DPillButton
 import app.veyra.player.ui.settings.SettingsActivity
+import app.veyra.player.ui.theme.LocalBitStreamPalette
 import app.veyra.player.ui.theme.VeyraColors
 import app.veyra.player.ui.theme.VeyraTheme
 import app.veyra.player.util.formatMs
@@ -229,7 +237,7 @@ class PlayerActivity : ComponentActivity() {
             // Explicit back handling enforcing strict audio isolation
             BackHandler { handleExitPlayer() }
 
-            VeyraTheme(pureBlack = true, forceDark = true) {
+            VeyraTheme(pureBlack = prefs.pureBlackOled, themeMode = prefs.themeMode) {
                 PlayerScreen(
                     state = state,
                     prefs = prefs,
@@ -657,7 +665,16 @@ private fun PlayerScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(VeyraColors.Black)) {
+    val palette = LocalBitStreamPalette.current
+    val isDark = palette.isDark
+    val barBg = if (isDark) VeyraColors.FloatingBar else Color(0xECFFFFFF)
+    val barBorder = if (isDark) VeyraColors.Hairline else Color(0x24000000)
+    val glassBg = if (isDark) VeyraColors.GlassBg else Color(0xF2FFFFFF)
+    val ink = if (isDark) Color.White else Color(0xFF0D1016)
+    val inkSub = if (isDark) VeyraColors.TextSecondary else Color(0xFF525B6B)
+    val canvasBg = if (state.isAudioMode) palette.background else Color.Black
+
+    Box(modifier = Modifier.fillMaxSize().background(canvasBg)) {
         // Dedicated zero-copy SurfaceView (never TextureView!)
         AndroidView(
             factory = { ctx ->
@@ -761,51 +778,47 @@ private fun PlayerScreen(
 
         if ((state.isBuffering || state.isResolvingStream) && state.errorMessage == null && !inPipMode) {
             Column(
-                modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(18.dp)).background(VeyraColors.GlassBg).border(1.dp, VeyraColors.HairlineStrong, RoundedCornerShape(18.dp)).padding(horizontal = 24.dp, vertical = 18.dp),
+                modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(18.dp)).background(glassBg).border(1.dp, palette.hairlineStrong, RoundedCornerShape(18.dp)).padding(horizontal = 24.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 CircularProgressIndicator(color = VeyraColors.ProgressOrange, strokeWidth = 2.5.dp, modifier = Modifier.size(34.dp))
                 if (state.isResolvingStream) {
                     Spacer(Modifier.height(10.dp))
-                    Text(state.resolvingMessage ?: "Resolving stream…", color = VeyraColors.TextPrimary, style = MaterialTheme.typography.labelMedium)
+                    Text(state.resolvingMessage ?: "Resolving stream…", color = ink, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
 
         AnimatedVisibility(visible = state.statusBanner != null && !inPipMode, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter).padding(top = 128.dp)) {
-            Box(modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(VeyraColors.GlassBg).border(1.dp, VeyraColors.HairlineStrong, RoundedCornerShape(999.dp)).padding(horizontal = 16.dp, vertical = 7.dp)) {
-                Text(state.statusBanner.orEmpty(), style = MaterialTheme.typography.labelMedium, color = VeyraColors.TextPrimary)
+            Box(modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(glassBg).border(1.dp, palette.hairlineStrong, RoundedCornerShape(999.dp)).padding(horizontal = 16.dp, vertical = 7.dp)) {
+                Text(state.statusBanner.orEmpty(), style = MaterialTheme.typography.labelMedium, color = ink)
             }
         }
 
         state.errorMessage?.let { err ->
             Column(
-                modifier = Modifier.align(Alignment.Center).padding(28.dp).clip(RoundedCornerShape(20.dp)).background(VeyraColors.GlassBg).border(1.dp, VeyraColors.Rose.copy(alpha = 0.5f), RoundedCornerShape(20.dp)).padding(22.dp),
+                modifier = Modifier.align(Alignment.Center).padding(28.dp).clip(RoundedCornerShape(20.dp)).background(glassBg).border(1.dp, palette.danger.copy(alpha = 0.5f), RoundedCornerShape(20.dp)).padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Playback Error", color = VeyraColors.Rose, style = MaterialTheme.typography.titleMedium)
-                Text(err, color = VeyraColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                Text("Playback Error", color = palette.danger, style = MaterialTheme.typography.titleMedium)
+                Text(err, color = inkSub, style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(shape = RoundedCornerShape(999.dp), color = VeyraColors.Accent, modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(onClick = onRetryCurrent)) {
-                        Text("Retry", color = VeyraColors.OnAccent, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    }
-                    Surface(shape = RoundedCornerShape(999.dp), color = VeyraColors.Surface2, modifier = Modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, VeyraColors.Hairline, RoundedCornerShape(999.dp)).clickable { onSelectDecoder(DecoderMode.SW) }) {
-                        Text("SW Mode", color = VeyraColors.TextPrimary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    }
+                    BitStream3DPillButton("Retry", primary = true, onClick = onRetryCurrent)
+                    BitStream3DPillButton("SW Mode", onClick = { onSelectDecoder(DecoderMode.SW) })
                 }
             }
         }
 
         AnimatedVisibility(visible = isLocked && showUnlockPill && !inPipMode, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopStart).displayCutoutPadding().padding(24.dp)) {
             Row(
-                modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(VeyraColors.GlassBg).border(1.dp, VeyraColors.HairlineStrong, RoundedCornerShape(999.dp))
+                modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(glassBg).border(1.dp, palette.hairlineStrong, RoundedCornerShape(999.dp))
                     .clickable { isLocked = false; showUnlockPill = false; controlsVisible = true }.padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(Icons.Rounded.LockOpen, contentDescription = "Unlock", tint = VeyraColors.Accent, modifier = Modifier.size(18.dp))
-                Text("Unlock", color = VeyraColors.TextPrimary, style = MaterialTheme.typography.labelMedium)
+                Icon(Icons.Rounded.LockOpen, contentDescription = "Unlock", tint = palette.progressOrange, modifier = Modifier.size(18.dp))
+                Text("Unlock", color = ink, style = MaterialTheme.typography.labelMedium)
             }
         }
 
@@ -827,23 +840,30 @@ private fun PlayerScreen(
                 // Top cluster
                 Column(modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(VeyraColors.FloatingBar).border(1.dp, VeyraColors.Hairline, RoundedCornerShape(20.dp)).padding(horizontal = 6.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(if (isDark) 8.dp else 6.dp, RoundedCornerShape(20.dp), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(barBg)
+                            .border(1.dp, barBorder, RoundedCornerShape(20.dp))
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White) }
+                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = ink) }
                         Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                            Text(state.mediaTitle.ifBlank { "BitStream" }, color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(state.mediaTitle.ifBlank { "BitStream" }, color = ink, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val meta = buildPlayerMetaLine(state)
-                            if (meta.isNotBlank()) Text(meta, color = if (state.volume > 100) VeyraColors.Amber else VeyraColors.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (meta.isNotBlank()) Text(meta, color = if (state.volume > 100) palette.amber else inkSub, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Box {
-                            IconButton(onClick = { showOverflowMenu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = Color.White) }
-                            DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }, containerColor = VeyraColors.Surface2) {
-                                DropdownMenuItem(text = { Text("Decoder: ${state.decoderMode.badge} (cycle)") }, onClick = { showOverflowMenu = false; onCycleDecoder() })
-                                DropdownMenuItem(text = { Text("Orientation: ${prefs.playerOrientationMode.label}") }, onClick = { showOverflowMenu = false; showOrientationDialog = true })
-                                DropdownMenuItem(text = { Text("Background audio: ${if (prefs.backgroundAudioEnabled) "ON" else "OFF"}") }, onClick = { showOverflowMenu = false; onToggleBgAudio() })
-                                DropdownMenuItem(text = { Text("Stats & stream info") }, onClick = { showOverflowMenu = false; activeSheet = PlayerSheetType.INFO })
-                                DropdownMenuItem(text = { Text("Settings") }, onClick = { showOverflowMenu = false; onOpenSettings() })
+                            IconButton(onClick = { showOverflowMenu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = ink) }
+                            BitStream3DDropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }, minWidth = 220.dp) {
+                                BitStream3DMenuItem("Decoder: ${state.decoderMode.badge} (cycle)", leadingIcon = Icons.Rounded.Memory, onClick = { showOverflowMenu = false; onCycleDecoder() })
+                                BitStream3DMenuItem("Orientation: ${prefs.playerOrientationMode.label}", leadingIcon = Icons.Rounded.ScreenRotation, onClick = { showOverflowMenu = false; showOrientationDialog = true })
+                                BitStream3DMenuItem("Background audio: ${if (prefs.backgroundAudioEnabled) "ON" else "OFF"}", leadingIcon = Icons.Rounded.Headphones, selected = prefs.backgroundAudioEnabled, onClick = { showOverflowMenu = false; onToggleBgAudio() })
+                                BitStream3DMenuDivider()
+                                BitStream3DMenuItem("Stats & stream info", leadingIcon = Icons.Rounded.Info, onClick = { showOverflowMenu = false; activeSheet = PlayerSheetType.INFO })
+                                BitStream3DMenuItem("Settings", leadingIcon = Icons.Rounded.Settings, onClick = { showOverflowMenu = false; onOpenSettings() })
                             }
                         }
                     }
@@ -853,31 +873,32 @@ private fun PlayerScreen(
                         QuickPill(
                             icon = if (audioMutedOrOff) Icons.AutoMirrored.Rounded.VolumeOff else Icons.Rounded.MusicNote,
                             label = if (audioMutedOrOff) "Muted" else "Audio",
-                            tint = if (audioMutedOrOff) VeyraColors.Rose else Color.White,
+                            tint = if (audioMutedOrOff) palette.danger else ink,
                         ) { activeSheet = PlayerSheetType.AUDIO }
-                        if (!state.isAudioMode) QuickPill(Icons.Rounded.ClosedCaption, "Subs") { activeSheet = PlayerSheetType.SUBTITLES }
-                        QuickPill(Icons.Rounded.Speed, "${"%.1f".format(state.playbackSpeed)}×") { activeSheet = PlayerSheetType.SPEED }
-                        if (!state.isAudioMode) QuickPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip)
+                        if (!state.isAudioMode) QuickPill(Icons.Rounded.ClosedCaption, "Subs", tint = ink) { activeSheet = PlayerSheetType.SUBTITLES }
+                        QuickPill(Icons.Rounded.Speed, "${"%.1f".format(state.playbackSpeed)}×", tint = ink) { activeSheet = PlayerSheetType.SPEED }
+                        if (!state.isAudioMode) QuickPill(Icons.Rounded.PictureInPictureAlt, "PiP", tint = ink, onClick = onEnterPip)
                         // Always-visible Headphones / Crossed-out Headphones button for Background Audio state!
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
+                                .shadow(if (isDark) 4.dp else 4.dp, CircleShape, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                                 .clip(CircleShape)
-                                .background(VeyraColors.FloatingBar)
-                                .border(1.dp, if (prefs.backgroundAudioEnabled) VeyraColors.HairlineStrong else VeyraColors.Rose.copy(alpha = 0.5f), CircleShape)
+                                .background(barBg)
+                                .border(1.dp, if (prefs.backgroundAudioEnabled) palette.hairlineStrong else palette.danger.copy(alpha = 0.55f), CircleShape)
                                 .clickable(onClick = onEnterBackgroundAudio),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 Icons.Rounded.Headphones,
                                 contentDescription = if (prefs.backgroundAudioEnabled) "Minimize to background audio" else "Background audio disabled",
-                                tint = if (prefs.backgroundAudioEnabled) Color.White else VeyraColors.TextTertiary,
+                                tint = if (prefs.backgroundAudioEnabled) ink else palette.textTertiary,
                                 modifier = Modifier.size(18.dp),
                             )
                             if (!prefs.backgroundAudioEnabled) {
                                 Canvas(modifier = Modifier.size(22.dp)) {
                                     drawLine(
-                                        color = Color(0xFFE06C6C),
+                                        color = palette.danger,
                                         start = Offset(2f, 2f),
                                         end = Offset(size.width - 2f, size.height - 2f),
                                         strokeWidth = 2.4f * density,
@@ -908,7 +929,13 @@ private fun PlayerScreen(
 
                     // Floating Seek / Transport Dock
                     Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(VeyraColors.FloatingBar).border(1.dp, VeyraColors.Hairline, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(if (isDark) 10.dp else 8.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x38000000), spotColor = Color(0x38000000))
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(barBg)
+                            .border(1.dp, barBorder, RoundedCornerShape(24.dp))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
                         val dur = state.durationMs.coerceAtLeast(1L)
                         val shownFraction = if (isDraggingSlider) sliderDragFraction else (state.positionMs.toFloat() / dur).coerceIn(0f, 1f)
@@ -917,7 +944,7 @@ private fun PlayerScreen(
 
                         if (isLandscape) {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (state.isLiveStream) "LIVE" else formatMs(shownPosMs), color = if (state.isLiveStream) VeyraColors.LiveRed else Color.White, style = MaterialTheme.typography.labelMedium)
+                                Text(if (state.isLiveStream) "LIVE" else formatMs(shownPosMs), color = if (state.isLiveStream) palette.liveRed else ink, style = MaterialTheme.typography.labelMedium)
                                 BitStreamSeekBar(
                                     fraction = if (state.isLiveStream) 1f else shownFraction,
                                     bufferedFraction = if (state.isLiveStream) 0f else bufferedFraction,
@@ -928,12 +955,12 @@ private fun PlayerScreen(
                                     onDragEnd = { f -> onSeekTo((f * dur).toLong(), true); isDraggingSlider = false },
                                     modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
                                 )
-                                Text(if (state.isLiveStream) "LIVE" else formatMs(state.durationMs), color = VeyraColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                                Text(if (state.isLiveStream) "LIVE" else formatMs(state.durationMs), color = inkSub, style = MaterialTheme.typography.labelMedium)
                             }
                             Spacer(Modifier.height(6.dp))
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 TactilePill3D(onClick = { isLocked = true; showUnlockPill = true; controlsVisible = false }) {
-                                    Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = ink, modifier = Modifier.size(18.dp))
                                 }
                                 TransportCluster(state.isPlaying, hasPrev, hasNext, prefs.seekStepSeconds, onPrev, { interactionTick++; onSeekBy(-prefs.seekStepSeconds * 1000L) }, { interactionTick++; onTogglePlay() }, { interactionTick++; onSeekBy(prefs.seekStepSeconds * 1000L) }, onNext)
                                 if (!state.isAudioMode) FitTogglePill(state.aspectMode.label) { showAspectBar = !showAspectBar; interactionTick++ } else Spacer(Modifier.width(48.dp))
@@ -950,14 +977,14 @@ private fun PlayerScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(if (state.isLiveStream) "LIVE" else formatMs(shownPosMs), color = if (state.isLiveStream) VeyraColors.LiveRed else Color.White, style = MaterialTheme.typography.labelMedium)
+                                Text(if (state.isLiveStream) "LIVE" else formatMs(shownPosMs), color = if (state.isLiveStream) palette.liveRed else ink, style = MaterialTheme.typography.labelMedium)
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     TactilePill3D(onClick = { isLocked = true; showUnlockPill = true; controlsVisible = false }) {
-                                        Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = Color.White, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = ink, modifier = Modifier.size(18.dp))
                                     }
                                     if (!state.isAudioMode) FitTogglePill(state.aspectMode.label) { showAspectBar = !showAspectBar; interactionTick++ }
                                 }
-                                Text(if (state.isLiveStream) "LIVE" else formatMs(state.durationMs), color = VeyraColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                                Text(if (state.isLiveStream) "LIVE" else formatMs(state.durationMs), color = inkSub, style = MaterialTheme.typography.labelMedium)
                             }
                             Spacer(Modifier.height(10.dp))
                             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -971,23 +998,25 @@ private fun PlayerScreen(
     }
 
     if (showOrientationDialog) {
-        AlertDialog(
+        BitStream3DDialog(
+            title = "Screen Orientation",
             onDismissRequest = { showOrientationDialog = false },
-            containerColor = VeyraColors.Surface1,
-            title = { Text("Screen Orientation") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ScreenOrientationMode.entries.forEach { mode ->
-                        val selected = prefs.playerOrientationMode == mode
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (selected) VeyraColors.Accent else VeyraColors.Surface2)
-                                .clickable { onSelectOrientation(mode); showOrientationDialog = false }.padding(horizontal = 12.dp, vertical = 10.dp),
-                        ) { Text(mode.label, color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary, fontWeight = FontWeight.Medium) }
+            buttons = { BitStream3DPillButton("Close", onClick = { showOrientationDialog = false }) },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ScreenOrientationMode.entries.forEach { mode ->
+                    val selected = prefs.playerOrientationMode == mode
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) palette.accent else palette.surface2)
+                            .clickable { onSelectOrientation(mode); showOrientationDialog = false }.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(mode.label, color = if (selected) palette.onAccent else palette.textPrimary, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(18.dp))
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { showOrientationDialog = false }) { Text("Close", color = VeyraColors.TextSecondary) } },
-        )
+            }
+        }
     }
 
     when (activeSheet) {
@@ -1012,8 +1041,17 @@ private fun buildPlayerMetaLine(state: PlayerState): String {
 
 @Composable
 private fun QuickPill(icon: ImageVector, label: String, tint: Color = Color.White, onClick: () -> Unit) {
+    val isDark = LocalBitStreamPalette.current.isDark
+    val bg = if (isDark) VeyraColors.FloatingBar else Color(0xECFFFFFF)
+    val borderColor = if (isDark) VeyraColors.Hairline else Color(0x22000000)
     Row(
-        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(VeyraColors.FloatingBar).border(1.dp, VeyraColors.Hairline, RoundedCornerShape(999.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
+        modifier = Modifier
+            .shadow(4.dp, RoundedCornerShape(999.dp), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -1024,6 +1062,11 @@ private fun QuickPill(icon: ImageVector, label: String, tint: Color = Color.Whit
 
 @Composable
 private fun AspectRatioBar(selected: AspectMode, onSelect: (AspectMode) -> Unit, modifier: Modifier = Modifier) {
+    val palette = LocalBitStreamPalette.current
+    val isDark = palette.isDark
+    val bg = if (isDark) VeyraColors.FloatingBar else Color(0xF0FFFFFF)
+    val borderColor = if (isDark) VeyraColors.Hairline else Color(0x22000000)
+    val ink = if (isDark) Color.White else Color(0xFF0D1016)
     val options = listOf(
         Triple(AspectMode.FIT, Icons.Rounded.FitScreen, "Fit"),
         Triple(AspectMode.STRETCH, Icons.Rounded.OpenWith, "Stretch"),
@@ -1032,19 +1075,24 @@ private fun AspectRatioBar(selected: AspectMode, onSelect: (AspectMode) -> Unit,
         Triple(AspectMode.RATIO_4_3, Icons.Rounded.CropSquare, "4:3"),
     )
     Row(
-        modifier = modifier.clip(RoundedCornerShape(20.dp)).background(VeyraColors.FloatingBar).border(1.dp, VeyraColors.Hairline, RoundedCornerShape(20.dp)).padding(6.dp),
+        modifier = modifier
+            .shadow(6.dp, RoundedCornerShape(20.dp), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+            .clip(RoundedCornerShape(20.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(20.dp))
+            .padding(6.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEach { (mode, icon, label) ->
             val isActive = selected == mode
             Column(
-                modifier = Modifier.width(64.dp).clip(RoundedCornerShape(14.dp)).background(if (isActive) VeyraColors.Accent else Color.Transparent).clickable { onSelect(mode) }.padding(vertical = 10.dp),
+                modifier = Modifier.width(64.dp).clip(RoundedCornerShape(14.dp)).background(if (isActive) palette.accent else Color.Transparent).clickable { onSelect(mode) }.padding(vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(icon, contentDescription = label, tint = if (isActive) VeyraColors.OnAccent else Color.White, modifier = Modifier.size(20.dp))
-                Text(label, color = if (isActive) VeyraColors.OnAccent else Color.White, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
+                Icon(icon, contentDescription = label, tint = if (isActive) palette.onAccent else ink, modifier = Modifier.size(20.dp))
+                Text(label, color = if (isActive) palette.onAccent else ink, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
             }
         }
     }
@@ -1066,6 +1114,10 @@ private fun BitStreamSeekBar(
     onDragEnd: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalBitStreamPalette.current
+    val baseTrackColor = palette.progressTrack
+    val bufferedTrackColor = palette.progressBuffered
+    val liveColor = palette.liveRed
     var dragging by remember { mutableStateOf(false) }
     var lastFrac by remember { mutableFloatStateOf(fraction) }
     val trackHeightDp by animateDpAsState(if (dragging) 6.dp else 4.dp, spring(stiffness = 500f), label = "trackH")
@@ -1117,7 +1169,7 @@ private fun BitStreamSeekBar(
 
             // Base track
             drawRoundRect(
-                color = Color(0x45FFFFFF),
+                color = baseTrackColor,
                 topLeft = Offset(0f, yTop),
                 size = Size(w, h),
                 cornerRadius = radius,
@@ -1127,7 +1179,7 @@ private fun BitStreamSeekBar(
             val buf = bufferedFraction.coerceIn(0f, 1f)
             if (buf > 0.005f) {
                 drawRoundRect(
-                    color = Color(0x73FFFFFF),
+                    color = bufferedTrackColor,
                     topLeft = Offset(0f, yTop),
                     size = Size(w * buf, h),
                     cornerRadius = radius,
@@ -1136,7 +1188,7 @@ private fun BitStreamSeekBar(
 
             // Active played segment in crisp #FF9933 (or LiveRed when live)
             val active = fraction.coerceIn(0f, 1f)
-            val activeColor = if (isLive) VeyraColors.LiveRed else VeyraColors.ProgressOrange
+            val activeColor = if (isLive) liveColor else VeyraColors.ProgressOrange
             if (active > 0.001f) {
                 drawRoundRect(
                     color = activeColor,
@@ -1161,6 +1213,7 @@ private fun BitStreamSeekBar(
 
 @Composable
 private fun TactilePill3D(onClick: () -> Unit, content: @Composable () -> Unit) {
+    val isDark = LocalBitStreamPalette.current.isDark
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val shift by animateDpAsState(if (pressed) 2.dp else 0.dp, spring(stiffness = 650f), label = "pillShift")
@@ -1171,7 +1224,7 @@ private fun TactilePill3D(onClick: () -> Unit, content: @Composable () -> Unit) 
                 .padding(top = 3.dp)
                 .size(width = 38.dp, height = 32.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xFF0A0D12)),
+                .background(if (isDark) Color(0xFF0A0D12) else Color(0xFFBCC5D5)),
         )
         Box(
             modifier = Modifier
@@ -1179,8 +1232,16 @@ private fun TactilePill3D(onClick: () -> Unit, content: @Composable () -> Unit) 
                 .shadow(if (pressed) 1.dp else 4.dp, RoundedCornerShape(999.dp), clip = false)
                 .size(width = 38.dp, height = 32.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFF39414E), Color(0xFF222730))))
-                .border(0.75.dp, Brush.verticalGradient(listOf(Color(0x55FFFFFF), Color(0x18FFFFFF))), RoundedCornerShape(999.dp))
+                .background(
+                    if (isDark) Brush.verticalGradient(listOf(Color(0xFF39414E), Color(0xFF222730)))
+                    else Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE7ECF4)))
+                )
+                .border(
+                    0.75.dp,
+                    if (isDark) Brush.verticalGradient(listOf(Color(0x55FFFFFF), Color(0x18FFFFFF)))
+                    else Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0x28000000))),
+                    RoundedCornerShape(999.dp),
+                )
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) { content() }
@@ -1189,6 +1250,8 @@ private fun TactilePill3D(onClick: () -> Unit, content: @Composable () -> Unit) 
 
 @Composable
 private fun FitTogglePill(label: String, onClick: () -> Unit) {
+    val isDark = LocalBitStreamPalette.current.isDark
+    val ink = if (isDark) Color.White else Color(0xFF0D1016)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val shift by animateDpAsState(if (pressed) 2.dp else 0.dp, spring(stiffness = 650f), label = "fitShift")
@@ -1198,7 +1261,7 @@ private fun FitTogglePill(label: String, onClick: () -> Unit) {
             modifier = Modifier
                 .padding(top = 3.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xFF0A0D12))
+                .background(if (isDark) Color(0xFF0A0D12) else Color(0xFFBCC5D5))
                 .padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1211,15 +1274,23 @@ private fun FitTogglePill(label: String, onClick: () -> Unit) {
                 .offset(y = shift)
                 .shadow(if (pressed) 1.dp else 5.dp, RoundedCornerShape(999.dp), clip = false)
                 .clip(RoundedCornerShape(999.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFF3B4352), Color(0xFF232833))))
-                .border(0.75.dp, Brush.verticalGradient(listOf(Color(0x55FFFFFF), Color(0x18FFFFFF))), RoundedCornerShape(999.dp))
+                .background(
+                    if (isDark) Brush.verticalGradient(listOf(Color(0xFF3B4352), Color(0xFF232833)))
+                    else Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE7ECF4)))
+                )
+                .border(
+                    0.75.dp,
+                    if (isDark) Brush.verticalGradient(listOf(Color(0x55FFFFFF), Color(0x18FFFFFF)))
+                    else Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0x28000000))),
+                    RoundedCornerShape(999.dp),
+                )
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Rounded.AspectRatio, contentDescription = "Aspect mode", tint = Color.White, modifier = Modifier.size(16.dp))
-            Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+            Icon(Icons.Rounded.AspectRatio, contentDescription = "Aspect mode", tint = ink, modifier = Modifier.size(16.dp))
+            Text(label, color = ink, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -1277,6 +1348,8 @@ private fun TransportButton3D(
     iconSize: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
 ) {
+    val palette = LocalBitStreamPalette.current
+    val isDark = palette.isDark
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val shiftY by animateDpAsState(if (pressed) 3.dp else 0.dp, spring(stiffness = 650f), label = "btnY")
@@ -1294,7 +1367,14 @@ private fun TransportButton3D(
                 .padding(top = 4.dp)
                 .size(buttonSize)
                 .clip(CircleShape)
-                .background(if (enabled) Color(0xFF0A0D12) else Color(0x660A0D12)),
+                .background(
+                    when {
+                        isDark && enabled -> Color(0xFF0A0D12)
+                        isDark -> Color(0x660A0D12)
+                        enabled -> Color(0xFFBAC4D4)
+                        else -> Color(0xFFDCE2EC)
+                    }
+                ),
         )
         // Raised specular face
         Box(
@@ -1304,15 +1384,17 @@ private fun TransportButton3D(
                 .size(buttonSize)
                 .clip(CircleShape)
                 .background(
-                    if (enabled) {
-                        Brush.verticalGradient(listOf(Color(0xFF475060), Color(0xFF282E38), Color(0xFF1A1E26)))
-                    } else {
-                        Brush.verticalGradient(listOf(Color(0xFF232730), Color(0xFF181B22)))
+                    when {
+                        isDark && enabled -> Brush.verticalGradient(listOf(Color(0xFF475060), Color(0xFF282E38), Color(0xFF1A1E26)))
+                        isDark -> Brush.verticalGradient(listOf(Color(0xFF232730), Color(0xFF181B22)))
+                        enabled -> Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF2F5FA), Color(0xFFDFE5EF)))
+                        else -> Brush.verticalGradient(listOf(Color(0xFFF5F7FB), Color(0xFFEAEFF6)))
                     }
                 )
                 .border(
                     1.dp,
-                    Brush.verticalGradient(listOf(if (enabled) Color(0x66FFFFFF) else Color(0x22FFFFFF), Color(0x14FFFFFF))),
+                    if (isDark) Brush.verticalGradient(listOf(if (enabled) Color(0x66FFFFFF) else Color(0x22FFFFFF), Color(0x14FFFFFF)))
+                    else Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0x28000000))),
                     CircleShape,
                 )
                 .clickable(
@@ -1326,7 +1408,11 @@ private fun TransportButton3D(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (enabled) Color.White else VeyraColors.TextTertiary,
+                tint = when {
+                    !enabled -> palette.textTertiary
+                    isDark -> Color.White
+                    else -> Color(0xFF0D1016)
+                },
                 modifier = Modifier.size(iconSize),
             )
         }
@@ -1338,6 +1424,7 @@ private fun PrimaryPlayButton3D(
     isPlaying: Boolean,
     onClick: () -> Unit,
 ) {
+    val isDark = LocalBitStreamPalette.current.isDark
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val shiftY by animateDpAsState(if (pressed) 3.5.dp else 0.dp, spring(stiffness = 620f), label = "playY")
@@ -1349,13 +1436,13 @@ private fun PrimaryPlayButton3D(
             .graphicsLayer { scaleX = scale; scaleY = scale },
         contentAlignment = Alignment.TopCenter,
     ) {
-        // Warm deep 3D lip under Play/Pause orb
+        // Deep 3D lip under Play/Pause orb
         Box(
             modifier = Modifier
                 .padding(top = 4.5.dp)
                 .size(64.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFB5BAC6)),
+                .background(if (isDark) Color(0xFFB5BAC6) else Color(0xFF030406)),
         )
         Box(
             modifier = Modifier
@@ -1364,11 +1451,13 @@ private fun PrimaryPlayButton3D(
                 .size(64.dp)
                 .clip(CircleShape)
                 .background(
-                    Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF3F5F8), Color(0xFFDCE1EA)))
+                    if (isDark) Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF3F5F8), Color(0xFFDCE1EA)))
+                    else Brush.verticalGradient(listOf(Color(0xFF343B4A), Color(0xFF171B24), Color(0xFF0B0E14)))
                 )
                 .border(
                     1.25.dp,
-                    Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0x33000000))),
+                    if (isDark) Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0x33000000)))
+                    else Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x22000000))),
                     CircleShape,
                 )
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick),
@@ -1377,7 +1466,7 @@ private fun PrimaryPlayButton3D(
             Icon(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = "Play/Pause",
-                tint = Color(0xFF0C0E12),
+                tint = if (isDark) Color(0xFF0C0E12) else Color.White,
                 modifier = Modifier.size(34.dp),
             )
         }

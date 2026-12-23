@@ -67,21 +67,46 @@ class FileManagerHelper(
     }
 
     fun shareFile(uriString: String, filePath: String, mimeType: String) {
-        val shareUri: Uri = runCatching {
-            val file = if (filePath.isNotBlank()) File(filePath) else null
-            if (file != null && file.exists()) {
-                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            } else {
-                Uri.parse(uriString)
-            }
-        }.getOrElse { Uri.parse(uriString) }
+        shareMultipleFiles(listOf(Triple(uriString, filePath, mimeType)))
+    }
 
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = mimeType.ifBlank { "*/*" }
-            putExtra(Intent.EXTRA_STREAM, shareUri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    fun shareMultipleFiles(items: List<Triple<String, String, String>>) {
+        if (items.isEmpty()) return
+        val uris = ArrayList<Uri>(items.size)
+        val mimeTypes = mutableSetOf<String>()
+        for ((uriString, filePath, mimeType) in items) {
+            val resolved: Uri = runCatching {
+                val file = if (filePath.isNotBlank()) File(filePath) else null
+                if (file != null && file.exists()) {
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                } else {
+                    Uri.parse(uriString)
+                }
+            }.getOrElse { Uri.parse(uriString) }
+            uris.add(resolved)
+            mimeTypes.add(mimeType.ifBlank { "*/*" }.substringBefore('/'))
         }
-        val chooser = Intent.createChooser(sendIntent, "Share via").apply {
+
+        val combinedType = when {
+            mimeTypes.size == 1 && mimeTypes.first() == "video" -> "video/*"
+            mimeTypes.size == 1 && mimeTypes.first() == "audio" -> "audio/*"
+            else -> "*/*"
+        }
+
+        val sendIntent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = items.first().third.ifBlank { combinedType }
+                putExtra(Intent.EXTRA_STREAM, uris.first())
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = combinedType
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        val chooser = Intent.createChooser(sendIntent, if (uris.size == 1) "Share via" else "Share ${uris.size} items").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(chooser) }
@@ -123,6 +148,18 @@ class FileManagerHelper(
             recycleBinDao.insert(entity)
             entity
         }
+    }
+
+    suspend fun moveMultipleToRecycleBin(
+        items: List<Pair<Triple<String, String, String>, String>>, // ((uri, filePath, displayName), mimeType)
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        var success = 0
+        var failed = 0
+        for ((meta, mime) in items) {
+            val res = moveToRecycleBin(meta.first, meta.second, meta.third, mime)
+            if (res.isSuccess) success++ else failed++
+        }
+        success to failed
     }
 
     suspend fun restoreFromRecycleBin(entry: RecycleBinEntity): Result<File> = withContext(Dispatchers.IO) {

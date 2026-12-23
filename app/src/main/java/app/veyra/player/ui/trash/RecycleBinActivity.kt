@@ -32,9 +32,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +61,8 @@ import app.veyra.player.data.media.FileManagerHelper
 import app.veyra.player.data.media.MediaLibraryRepository
 import app.veyra.player.data.prefs.UserPreferences
 import app.veyra.player.data.prefs.UserPreferencesRepository
+import app.veyra.player.ui.components.BitStream3DDialog
+import app.veyra.player.ui.components.BitStream3DPillButton
 import app.veyra.player.ui.theme.AppThemeMode
 import app.veyra.player.ui.theme.VeyraColors
 import app.veyra.player.ui.theme.VeyraTheme
@@ -202,22 +201,24 @@ private fun RecycleBinScreen(
     }
 
     if (confirmEmpty) {
-        AlertDialog(
+        BitStream3DDialog(
+            title = "Empty Recycle Bin?",
             onDismissRequest = { confirmEmpty = false },
-            containerColor = VeyraColors.Surface1,
-            title = { Text("Empty Recycle Bin?") },
-            text = { Text("All ${items.size} items in Recycle Bin will be permanently deleted.", color = VeyraColors.TextSecondary) },
-            dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text("Cancel", color = VeyraColors.TextSecondary) } },
-            confirmButton = {
-                Button(
+            buttons = {
+                BitStream3DPillButton("Cancel", onClick = { confirmEmpty = false })
+                Spacer(Modifier.width(10.dp))
+                BitStream3DPillButton(
+                    label = "Empty",
+                    destructive = true,
                     onClick = {
                         confirmEmpty = false
                         scope.launch { fileManager.emptyRecycleBin() }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = VeyraColors.Rose, contentColor = Color.White),
-                ) { Text("Empty") }
+                )
             },
-        )
+        ) {
+            Text("All ${items.size} items in Recycle Bin will be permanently deleted.", color = VeyraColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

@@ -26,18 +26,21 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +69,9 @@ import androidx.compose.ui.unit.dp
 import app.veyra.player.data.model.AudioItem
 import app.veyra.player.data.model.AudioSortOrder
 import app.veyra.player.engine.PlayerState
+import app.veyra.player.ui.components.BitStream3DDropdownMenu
+import app.veyra.player.ui.components.BitStream3DMenuDivider
+import app.veyra.player.ui.components.BitStream3DMenuItem
 import app.veyra.player.ui.theme.LocalBitStreamPalette
 import app.veyra.player.ui.theme.VeyraColors
 import app.veyra.player.util.formatMs
@@ -84,10 +90,14 @@ fun AudioTabContent(
     audios: List<AudioItem>,
     sortOrder: AudioSortOrder,
     playerState: PlayerState,
+    selectionMode: Boolean = false,
+    selectedUris: Set<String> = emptySet(),
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
     onCycleSort: () -> Unit,
     onPlayTrack: (Int) -> Unit,
+    onToggleSelect: (AudioItem) -> Unit = {},
+    onEnterSelectMode: (AudioItem) -> Unit = {},
     onRenameAudio: (AudioItem) -> Unit,
     onShareAudio: (AudioItem) -> Unit,
     onDeleteAudio: (AudioItem) -> Unit,
@@ -171,7 +181,11 @@ fun AudioTabContent(
                         audio = audio,
                         tint = audioCardTints[index % audioCardTints.size],
                         isActive = playerState.isAudioMode && playerState.mediaUri == audio.uri,
-                        onClick = { onPlayTrack(index) },
+                        selectionMode = selectionMode,
+                        isSelected = audio.uri in selectedUris,
+                        onClick = { if (selectionMode) onToggleSelect(audio) else onPlayTrack(index) },
+                        onLongClick = { onEnterSelectMode(audio) },
+                        onSelect = { onEnterSelectMode(audio) },
                         onRename = { onRenameAudio(audio) },
                         onShare = { onShareAudio(audio) },
                         onDelete = { onDeleteAudio(audio) },
@@ -187,24 +201,39 @@ fun AudioTrackRow(
     audio: AudioItem,
     tint: Color,
     isActive: Boolean,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    onSelect: (() -> Unit)? = null,
     onRename: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val palette = LocalBitStreamPalette.current
     var menuOpen by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(VeyraColors.Surface1)
-            .border(1.dp, if (isActive) VeyraColors.Accent.copy(alpha = 0.55f) else VeyraColors.Hairline, RoundedCornerShape(18.dp))
+            .background(if (isSelected) palette.progressOrange.copy(alpha = if (palette.isDark) 0.14f else 0.10f) else palette.surface1)
+            .border(
+                width = if (isSelected || isActive) 1.25.dp else 1.dp,
+                color = when {
+                    isSelected -> palette.progressOrange
+                    isActive -> palette.accent.copy(alpha = 0.55f)
+                    else -> palette.hairline
+                },
+                shape = RoundedCornerShape(18.dp),
+            )
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = { menuOpen = true },
+                onLongClick = {
+                    if (onLongClick != null) onLongClick() else menuOpen = true
+                },
             )
-            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -215,19 +244,38 @@ fun AudioTrackRow(
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(audio.displayName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(audio.displayName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
-            Text("${formatMs(audio.durationMs)} · ${audio.folderName}", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${formatMs(audio.durationMs)} · ${audio.folderName}", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box {
-            IconButton(onClick = { menuOpen = true }) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "Options", tint = VeyraColors.TextSecondary)
+        if (selectionMode) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(if (isSelected) palette.progressOrange else Color.Transparent)
+                    .border(2.dp, if (isSelected) palette.progressOrange else palette.textTertiary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isSelected) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(15.dp))
             }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = VeyraColors.Surface2) {
-                DropdownMenuItem(text = { Text("Play") }, onClick = { menuOpen = false; onClick() })
-                DropdownMenuItem(text = { Text("Rename") }, onClick = { menuOpen = false; onRename() })
-                DropdownMenuItem(text = { Text("Share") }, onClick = { menuOpen = false; onShare() })
-                DropdownMenuItem(text = { Text("Move to Recycle Bin", color = VeyraColors.Rose) }, onClick = { menuOpen = false; onDelete() })
+        } else {
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "Options", tint = palette.textSecondary)
+                }
+                BitStream3DDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    BitStream3DMenuItem("Play", leadingIcon = Icons.Rounded.PlayArrow, onClick = { menuOpen = false; onClick() })
+                    if (onSelect != null) {
+                        BitStream3DMenuItem("Select", leadingIcon = Icons.Rounded.CheckBox, onClick = { menuOpen = false; onSelect() })
+                    }
+                    BitStream3DMenuDivider()
+                    BitStream3DMenuItem("Rename", leadingIcon = Icons.Rounded.Edit, onClick = { menuOpen = false; onRename() })
+                    BitStream3DMenuItem("Share", leadingIcon = Icons.Rounded.Share, onClick = { menuOpen = false; onShare() })
+                    BitStream3DMenuDivider()
+                    BitStream3DMenuItem("Move to Recycle Bin", leadingIcon = Icons.Rounded.DeleteOutline, destructive = true, onClick = { menuOpen = false; onDelete() })
+                }
             }
         }
     }

@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import app.veyra.player.data.db.ChannelEntity
 import app.veyra.player.data.db.CustomPlaylistEntity
 import app.veyra.player.data.model.ChannelCategory
+import app.veyra.player.ui.components.BitStream3DDialog
+import app.veyra.player.ui.components.BitStream3DPillButton
 import app.veyra.player.ui.theme.VeyraColors
 import coil.compose.AsyncImage
 
@@ -353,40 +354,31 @@ private fun AddPlaylistDialog(
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
 
-    AlertDialog(
+    BitStream3DDialog(
+        title = "Add M3U Playlist",
         onDismissRequest = onDismiss,
-        containerColor = VeyraColors.Surface1,
-        title = { Text("Add M3U Playlist", style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("Playlist URL (.m3u / .m3u8)") },
-                    placeholder = { Text("https://example.com/playlist.m3u", color = VeyraColors.TextTertiary) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Playlist name (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+        buttons = {
+            BitStream3DPillButton("Cancel", onClick = onDismiss)
+            Spacer(Modifier.width(10.dp))
+            BitStream3DPillButton("Load", primary = true, enabled = url.isNotBlank(), onClick = { onAdd(name, url) })
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = VeyraColors.TextSecondary) }
-        },
-        confirmButton = {
-            Button(
-                enabled = url.isNotBlank(),
-                onClick = { onAdd(name, url) },
-                colors = ButtonDefaults.buttonColors(containerColor = VeyraColors.Accent, contentColor = VeyraColors.OnAccent),
-            ) {
-                Text("Load", fontWeight = FontWeight.SemiBold)
-            }
-        },
-    )
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("Playlist URL (.m3u / .m3u8)") },
+                placeholder = { Text("https://example.com/playlist.m3u", color = VeyraColors.TextTertiary) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Playlist name (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }

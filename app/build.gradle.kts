@@ -22,8 +22,8 @@ android {
         applicationId = "app.veyra.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13000
-        versionName = "1.3.0"
+        versionCode = 14000
+        versionName = "1.4.0"
 
         vectorDrawables {
             useSupportLibrary = true
