@@ -7,7 +7,7 @@
 - **v1.1.0** — Completed (`47855c2`)
 - **v1.2.0** — Completed (`96ad8e8`)
 - **v1.3.0** — Completed (`930d1a9`)
-- **v1.4.0** (3D sculpted menus/dialogs/cards via `BitStream3D.kt`, MX-style multi-select for batch share/watched/rename/Recycle Bin across folders/Videos/Audio, full Light Mode in Player chrome/sheets/HUD while keeping dark mode verbatim, thumbnail dark-scrim badge contrast fix) — Built & Verified (publishing release)
+- **v1.4.0** (3D sculpted menus/dialogs/cards via `BitStream3D.kt`, MX-style multi-select for batch share/watched/rename/Recycle Bin across folders/Videos/Audio, full Light Mode in Player chrome/sheets/HUD while keeping dark mode verbatim, thumbnail dark-scrim badge contrast fix) — Completed & Released
 
 ## 2. File Map & Key Entry Points
 - Build / Config / Branding:
@@ -51,4 +51,4 @@
   - `BitStream-v1.4.0-armeabi-v7a.apk`: `27,926,885` bytes (26.6 MB)
 - **Repository**: https://github.com/RayAashish/BitStream
 - **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.4.0/BitStream-v1.4.0-arm64-v8a.apk
-- **Release Commit**: _updating after push_
+- **Release Commit**: `17cb459` (tag `v1.4.0`)
