@@ -9,7 +9,7 @@
 - **v1.3.0** — Completed (`930d1a9`)
 - **v1.4.0** — Completed (`17cb459`)
 - **v1.5.0** — Completed (`814ad0f`)
-- **v1.6.0** (`mpv-android #991` surface size/orientation/redraw black-screen & sideways crop fix, `wasPlayingBeforePause` resume fix, unified auto-play next video queue, `All Files Access` 3D prompt on rename/delete + Settings status row, Buy Me a Coffee UPI & PayPal QRs in Settings) — Built & Verified (publishing release)
+- **v1.6.0** (`mpv-android #991` surface size/orientation/redraw black-screen & sideways crop fix, `wasPlayingBeforePause` resume fix, unified auto-play next video queue, `All Files Access` 3D prompt on rename/delete + Settings status row, Buy Me a Coffee UPI & PayPal QRs in Settings) — Completed & Released
 
 ## 2. File Map & Key Entry Points
 - Build / Config / Branding:
@@ -54,4 +54,4 @@
   - `BitStream-v1.6.0-armeabi-v7a.apk`: `28,192,761` bytes (26.9 MB)
 - **Repository**: https://github.com/RayAashish/BitStream
 - **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.6.0/BitStream-v1.6.0-arm64-v8a.apk
-- **Release Commit**: _updating after push_
+- **Release Commit**: `7e4355c` (tag `v1.6.0`)
