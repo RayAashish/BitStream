@@ -4,29 +4,37 @@
   <p><strong>Video · Audio · Live Sports · Live TV · Radio — Dark OLED &amp; Light hybrid Android media player powered by libmpv, FFmpeg, NewPipeExtractor, ESPN public scoreboards, iptv-org &amp; Radio Browser.</strong></p>
 
   <p>
-    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.5.0/BitStream-v1.5.0-arm64-v8a.apk"><strong>Download APK (arm64-v8a · 28.8 MB)</strong></a>
+    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.6.0/BitStream-v1.6.0-arm64-v8a.apk"><strong>Download APK (arm64-v8a · 29.1 MB)</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.5.0/BitStream-v1.5.0-armeabi-v7a.apk">arm32 (26.6 MB)</a>
+    <a href="https://github.com/RayAashish/BitStream/releases/download/v1.6.0/BitStream-v1.6.0-armeabi-v7a.apk">arm32 (26.9 MB)</a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/RayAashish/BitStream/releases/tag/v1.5.0">Release v1.5.0</a>
+    <a href="https://github.com/RayAashish/BitStream/releases/tag/v1.6.0">Release v1.6.0</a>
   </p>
 </div>
 
 ---
 
-## Direct Download (`v1.5.0`)
+## Direct Download (`v1.6.0`)
 
 | Build | ABI | Size | Download |
 | :--- | :--- | :--- | :--- |
-| **Recommended** | `arm64-v8a` | 28.8 MB (`30,246,117` bytes) | [BitStream-v1.5.0-arm64-v8a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.5.0/BitStream-v1.5.0-arm64-v8a.apk) |
-| Legacy 32-bit | `armeabi-v7a` | 26.6 MB (`27,926,885` bytes) | [BitStream-v1.5.0-armeabi-v7a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.5.0/BitStream-v1.5.0-armeabi-v7a.apk) |
+| **Recommended** | `arm64-v8a` | 29.1 MB (`30,511,993` bytes) | [BitStream-v1.6.0-arm64-v8a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.6.0/BitStream-v1.6.0-arm64-v8a.apk) |
+| Legacy 32-bit | `armeabi-v7a` | 26.9 MB (`28,192,761` bytes) | [BitStream-v1.6.0-armeabi-v7a.apk](https://github.com/RayAashish/BitStream/releases/download/v1.6.0/BitStream-v1.6.0-armeabi-v7a.apk) |
 
 - **Requirements**: Android 8.0+ (`minSdk 26`, `targetSdk 35`, 16 KB page-aligned native libraries)
 - **Signing**: RSA-2048 SHA-256 (`95eb8d92380794cd403138925bf18a51d3b11c77619450565105a78db2c074bc`)
 
 ---
 
-## What's New in `v1.5.0`
+## What's New in `v1.6.0`
+- **Black Screen, Sideways/Clipped Frame & Resume Fixes (`mpv-android #991`)**: Waits up to 1.5 s for valid `SurfaceView` dimensions before `loadfile`, pushes `android-surface-size` before `vo=gpu`, adds `addOnLayoutChangeListener` on `SurfaceView`, re-syncs viewport + aspect/zoom on `onSurfaceChanged` & `MPV_EVENT_VIDEO_RECONFIG` (with resize redraw seek), explicitly sets `video-rotate=0`, and restores `wasPlayingBeforePause` in `onResume()`.
+- **Auto-Play Next Video**: Unified `playbackQueue` inside `VeyraPlayerEngine` for both videos and audio so finishing a video automatically advances to the next video in the folder/list (guarded against double-advance) and keeps `Prev`/`Next` in sync.
+- **All Files Access Permission Prompt**: Every rename/delete action in the library now checks `FileManagerHelper.hasAllFilesAccess()` and opens a crisp 3D **Allow All Files Access** dialog straight to Android settings (`ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`), plus a live **All Files Access** row inside **Settings → Library & Tabs**.
+- **Buy Me a Coffee ☕**: Added crisp white-framed **UPI / PhonePe** and **PayPal** QR support cards at the bottom of Settings (tap to enlarge into a full-width 3D scanner modal).
+
+---
+
+## Highlights from `v1.5.0`
 - **Folder Multi-Select & Manipulation**: Long-press any folder (or tap **Select** in its 3D `⋮` menu) in both list and grid views to select one or multiple folders for **Share** (files inside), single-folder **Rename**, and bulk **Move to Recycle Bin** (moves media safely to `.bitstream_trash` and removes empty directories).
 - **`NEW` Highlighting on Folders & Files**: Videos with no plays yet—and any folder containing even a single new video—display a crisp `NEW` badge and distinct background (`#FAC5B4` in Light Mode, greyish `#282E3A` in Dark Mode). Opening a video immediately marks it clicked in Room so both the file and its parent folder revert to normal theme styling as soon as no new videos remain.
 - **Play/Pause Button Sync Fix**: Fixed a state-transition bug where `isPlaying` could stay out of sync if `mpv` did not emit a `pause` property-change event on file start; `loadResolvedMedia()`, `MPV_EVENT_FILE_LOADED`, `MPV_EVENT_PLAYBACK_RESTART`, `togglePlayPause()`, `pause()`, `resume()`, and `time-pos` now stay strictly synchronized with `mpv.getPropertyBoolean("pause")`.

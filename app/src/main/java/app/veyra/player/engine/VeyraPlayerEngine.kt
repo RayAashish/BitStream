@@ -92,6 +92,8 @@ class VeyraPlayerEngine(
 
     private var audioQueue: List<QueueEntry> = emptyList()
     private var audioQueueIndex: Int = -1
+    @Volatile
+    private var lastAutoAdvancedGen: Long = -1L
 
     private val _state = MutableStateFlow(PlayerState(volume = readSystemVolumePercent()))
     val state: StateFlow<PlayerState> = _state.asStateFlow()
@@ -224,14 +226,17 @@ class VeyraPlayerEngine(
             runCatching { instance.attachSurface(surface) }
             attachedNativeSurface = surface
         }
+        // Always push android-surface-size BEFORE binding vo=gpu (prevents 0x0 / rotated viewport bug #991!)
         if (width > 0 && height > 0) {
             runCatching { instance.setPropertyString("android-surface-size", "${width}x${height}") }
         }
         if (!_state.value.isAudioMode) {
+            val st = _state.value
             runCatching { instance.setPropertyString("vo", "gpu") }
             runCatching { instance.setPropertyString("vid", "auto") }
-            if (_state.value.hasMedia && _state.value.positionMs > 0L) {
-                // Force immediate keyframe re-render on newly attached SurfaceView
+            applyAspectAndZoomInternal(instance, st.aspectMode, st.zoomScale, st.panX, st.panY)
+            if (st.hasMedia && st.positionMs > 0L) {
+                // Force immediate frame re-render on newly attached SurfaceView
                 runCatching { instance.command(arrayOf("seek", "0", "relative+keyframes")) }
             }
         }
@@ -239,21 +244,35 @@ class VeyraPlayerEngine(
 
     fun attachSurface(surface: Surface, width: Int = 0, height: Int = 0) {
         activeSurface = surface
-        activeSurfaceWidth = width
-        activeSurfaceHeight = height
+        if (width > 0 && height > 0) {
+            activeSurfaceWidth = width
+            activeSurfaceHeight = height
+        }
         engineScope.launch {
             if (!isInitialized.get()) initInternal()
             val instance = mpv ?: return@launch
-            attachNativeSurfaceLocked(instance, surface, width, height)
+            attachNativeSurfaceLocked(instance, surface, activeSurfaceWidth, activeSurfaceHeight)
         }
     }
 
     fun onSurfaceChanged(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
+        val sizeChanged = (width != activeSurfaceWidth || height != activeSurfaceHeight)
         activeSurfaceWidth = width
         activeSurfaceHeight = height
         engineScope.launch {
-            mpv?.setPropertyString("android-surface-size", "${width}x${height}")
+            val instance = mpv ?: return@launch
+            runCatching { instance.setPropertyString("android-surface-size", "${width}x${height}") }
+            val st = _state.value
+            if (!st.isAudioMode && attachedNativeSurface != null) {
+                runCatching { instance.setPropertyString("vo", "gpu") }
+                runCatching { instance.setPropertyString("vid", "auto") }
+                applyAspectAndZoomInternal(instance, st.aspectMode, st.zoomScale, st.panX, st.panY)
+                // Workaround for mpv-android #991: force redraw on surface size/orientation shift
+                if (sizeChanged && st.hasMedia && !st.isLiveStream) {
+                    runCatching { instance.command(arrayOf("seek", "0", "relative+exact")) }
+                }
+            }
         }
     }
 
@@ -273,22 +292,32 @@ class VeyraPlayerEngine(
         }
     }
 
-    fun setAudioQueue(entries: List<QueueEntry>, startIndex: Int, shuffle: Boolean = false) {
+    fun setAudioQueue(entries: List<QueueEntry>, startIndex: Int, shuffle: Boolean = false) =
+        setPlaybackQueue(entries, startIndex, shuffle)
+
+    fun setPlaybackQueue(entries: List<QueueEntry>, startIndex: Int, shuffle: Boolean = false) {
         val ordered = if (shuffle) entries.shuffled() else entries
         audioQueue = ordered
         audioQueueIndex = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex.coerceAtLeast(0))
+        _state.update { it.copy(queueIndex = audioQueueIndex, queueSize = audioQueue.size) }
     }
 
-    fun skipQueueNext(): Boolean {
+    fun skipQueueNext(autoAdvance: Boolean = false): Boolean {
         if (audioQueue.isEmpty()) return false
         val next = audioQueueIndex + 1
         if (next !in audioQueue.indices) return false
         audioQueueIndex = next
         val entry = audioQueue[next]
         loadMedia(
-            uriString = entry.uri, title = entry.title, subtitle = entry.subtitle,
-            mediaType = entry.mediaType, isAudioOnly = true, isLiveStream = entry.isLive,
-            forceFromStart = true, keepQueue = true,
+            uriString = entry.uri,
+            title = entry.title,
+            subtitle = entry.subtitle,
+            folderPath = entry.folderPath,
+            mediaType = entry.mediaType,
+            isAudioOnly = entry.isAudioOnly,
+            isLiveStream = entry.isLive,
+            forceFromStart = autoAdvance || entry.isAudioOnly,
+            keepQueue = true,
         )
         return true
     }
@@ -307,9 +336,15 @@ class VeyraPlayerEngine(
         audioQueueIndex = prev
         val entry = audioQueue[prev]
         loadMedia(
-            uriString = entry.uri, title = entry.title, subtitle = entry.subtitle,
-            mediaType = entry.mediaType, isAudioOnly = true, isLiveStream = entry.isLive,
-            forceFromStart = true, keepQueue = true,
+            uriString = entry.uri,
+            title = entry.title,
+            subtitle = entry.subtitle,
+            folderPath = entry.folderPath,
+            mediaType = entry.mediaType,
+            isAudioOnly = entry.isAudioOnly,
+            isLiveStream = entry.isLive,
+            forceFromStart = true,
+            keepQueue = true,
         )
         return true
     }
@@ -432,10 +467,10 @@ class VeyraPlayerEngine(
             val instance = mpv ?: return@launch
             if (gen != sessionGeneration.get()) return@launch
 
-            // Fix #5: wait briefly for SurfaceView attachment before calling loadfile on video!
-            if (!isAudioOnly && attachedNativeSurface == null) {
+            // Fix #5 & mpv-android #991: wait up to 1.5s for valid SurfaceView & layout size before loadfile on video!
+            if (!isAudioOnly && (attachedNativeSurface == null || activeSurfaceWidth <= 0 || activeSurfaceHeight <= 0)) {
                 var waitedMs = 0
-                while (waitedMs < 500 && activeSurface == null && gen == sessionGeneration.get()) {
+                while (waitedMs < 1500 && (activeSurface == null || activeSurfaceWidth <= 0 || activeSurfaceHeight <= 0) && gen == sessionGeneration.get()) {
                     delay(25)
                     waitedMs += 25
                 }
@@ -498,6 +533,7 @@ class VeyraPlayerEngine(
             instance.setPropertyString("referrer", httpHeaders["Referer"].orEmpty())
 
             instance.setPropertyString("hwdec", decoder.mpvHwdec)
+            instance.setPropertyString("video-rotate", "0")
             instance.setPropertyDouble("speed", speed.toDouble())
             instance.setPropertyDouble("sub-scale", subScale.toDouble())
             instance.setPropertyInt("sub-pos", subPos)
@@ -976,10 +1012,15 @@ class VeyraPlayerEngine(
                         pendingSeparateAudioUrl = null
                         instance.command(arrayOf("audio-add", sepAudio, "select"))
                     }
-                    // Ensure video output stays bound after file load on SurfaceView (#5)
+                    // Ensure video output & exact Surface size stay bound after file load (#5 / #991)
                     if (!_state.value.isAudioMode && attachedNativeSurface != null) {
+                        if (activeSurfaceWidth > 0 && activeSurfaceHeight > 0) {
+                            runCatching { instance.setPropertyString("android-surface-size", "${activeSurfaceWidth}x${activeSurfaceHeight}") }
+                        }
                         runCatching { instance.setPropertyString("vo", "gpu") }
                         runCatching { instance.setPropertyString("vid", "auto") }
+                        val st = _state.value
+                        applyAspectAndZoomInternal(instance, st.aspectMode, st.zoomScale, st.panX, st.panY)
                     }
                     refreshTracks(instance, applyAutoLanguage = true)
                     val savedExternal = currentExternalSubUri
@@ -996,10 +1037,18 @@ class VeyraPlayerEngine(
                 }
             }
             MpvEvent.MPV_EVENT_VIDEO_RECONFIG -> {
-                val w = instance.getPropertyInt("video-params/w") ?: 0
-                val h = instance.getPropertyInt("video-params/h") ?: 0
-                val fps = instance.getPropertyDouble("container-fps") ?: 0.0
-                _state.update { it.copy(videoWidth = w, videoHeight = h, fps = fps) }
+                engineScope.launch {
+                    if (eventGen != sessionGeneration.get()) return@launch
+                    val w = runCatching { instance.getPropertyInt("video-params/w") }.getOrNull() ?: 0
+                    val h = runCatching { instance.getPropertyInt("video-params/h") }.getOrNull() ?: 0
+                    val fps = runCatching { instance.getPropertyDouble("container-fps") }.getOrNull() ?: 0.0
+                    if (!_state.value.isAudioMode && activeSurfaceWidth > 0 && activeSurfaceHeight > 0) {
+                        runCatching { instance.setPropertyString("android-surface-size", "${activeSurfaceWidth}x${activeSurfaceHeight}") }
+                        val st = _state.value
+                        applyAspectAndZoomInternal(instance, st.aspectMode, st.zoomScale, st.panX, st.panY)
+                    }
+                    _state.update { it.copy(videoWidth = w, videoHeight = h, fps = fps) }
+                }
             }
             MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
                 val actualPaused = runCatching { instance.getPropertyBoolean("pause") }.getOrNull() ?: false
@@ -1013,12 +1062,15 @@ class VeyraPlayerEngine(
                 }
             }
             MpvEvent.MPV_EVENT_END_FILE -> {
-                if (eventGen == sessionGeneration.get() && _state.value.hasMedia) {
-                    if (_state.value.isAudioMode && !_state.value.isLiveStream && skipQueueNext()) return
-                    val eof = instance.getPropertyBoolean("eof-reached") ?: false
-                    if (eof) {
-                        _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
+                if (eventGen == sessionGeneration.get() && _state.value.hasMedia && lastAutoAdvancedGen != eventGen) {
+                    val st = _state.value
+                    val eof = runCatching { instance.getPropertyBoolean("eof-reached") }.getOrNull() ?: false
+                    val nearEnd = st.durationMs > 0L && st.positionMs >= st.durationMs - 2_000L
+                    if (!st.isLiveStream && (eof || nearEnd)) {
+                        lastAutoAdvancedGen = eventGen
                         persistCurrentState()
+                        if (skipQueueNext(autoAdvance = true)) return
+                        _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
                     }
                 }
             }
@@ -1058,10 +1110,17 @@ class VeyraPlayerEngine(
             "pause" -> _state.update { it.copy(isPaused = value, isPlaying = !value && !it.isEnded && it.hasMedia) }
             "paused-for-cache" -> _state.update { it.copy(isBuffering = value) }
             "seeking" -> _state.update { it.copy(isSeeking = value) }
-            "eof-reached" -> if (value && _state.value.hasMedia) {
-                if (_state.value.isAudioMode && !_state.value.isLiveStream && skipQueueNext()) return
-                _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
-                persistCurrentState()
+            "eof-reached" -> {
+                val eventGen = sessionGeneration.get()
+                if (value && _state.value.hasMedia && lastAutoAdvancedGen != eventGen) {
+                    val st = _state.value
+                    if (!st.isLiveStream) {
+                        lastAutoAdvancedGen = eventGen
+                        persistCurrentState()
+                        if (skipQueueNext(autoAdvance = true)) return
+                    }
+                    _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
+                }
             }
         }
     }

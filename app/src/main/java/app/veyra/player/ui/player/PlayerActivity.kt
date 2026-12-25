@@ -167,6 +167,7 @@ class PlayerActivity : ComponentActivity() {
     private var inPipMode by mutableStateOf(false)
     private var backgroundAudioHandedOff = false
     private var navigatingToSettings = false
+    private var wasPlayingBeforePause = false
     private var latestBgAudioEnabled = false
     private var playlistUris: ArrayList<String> = arrayListOf()
     private var playlistTitles: ArrayList<String> = arrayListOf()
@@ -243,8 +244,8 @@ class PlayerActivity : ComponentActivity() {
                     prefs = prefs,
                     inPipMode = inPipMode,
                     currentBrightness = currentBrightness,
-                    hasPrev = currentIndex > 0 || state.queueIndex > 0,
-                    hasNext = (currentIndex >= 0 && currentIndex < playlistUris.lastIndex) || (state.queueSize > 0 && state.queueIndex < state.queueSize - 1),
+                    hasPrev = state.queueIndex > 0,
+                    hasNext = state.queueSize > 0 && state.queueIndex < state.queueSize - 1,
                     onBack = ::handleExitPlayer,
                     onOpenSettings = {
                         navigatingToSettings = true
@@ -261,12 +262,10 @@ class PlayerActivity : ComponentActivity() {
                         engine.showBanner(if (next) "Background audio enabled" else "Background audio disabled")
                     },
                     onPrev = {
-                        if (state.isAudioMode && engine.skipQueuePrevious()) return@PlayerScreen
-                        playPlaylistIndex(currentIndex - 1)
+                        if (!engine.skipQueuePrevious()) playPlaylistIndex(currentIndex - 1)
                     },
                     onNext = {
-                        if (state.isAudioMode && engine.skipQueueNext()) return@PlayerScreen
-                        playPlaylistIndex(currentIndex + 1)
+                        if (!engine.skipQueueNext(autoAdvance = false)) playPlaylistIndex(currentIndex + 1)
                     },
                     onTogglePlay = engine::togglePlayPause,
                     onSeekBy = engine::seekBy,
@@ -363,11 +362,20 @@ class PlayerActivity : ComponentActivity() {
         playlistTitles = intent.getStringArrayListExtra(EXTRA_PLAYLIST_TITLES) ?: arrayListOf()
         currentIndex = playlistUris.indexOf(uriStr)
 
-        if (isAudioOnly && playlistUris.isNotEmpty()) {
+        val hasQueue = playlistUris.isNotEmpty() && !isLive
+        if (hasQueue) {
             val entries = playlistUris.mapIndexed { idx, u ->
-                QueueEntry(uri = u, title = playlistTitles.getOrElse(idx) { title }, subtitle = subtitle, mediaType = mediaType, isLive = isLive)
+                QueueEntry(
+                    uri = u,
+                    title = playlistTitles.getOrElse(idx) { title },
+                    subtitle = subtitle,
+                    folderPath = folderPath,
+                    mediaType = mediaType,
+                    isAudioOnly = isAudioOnly,
+                    isLive = isLive,
+                )
             }
-            engine.setAudioQueue(entries, currentIndex.coerceAtLeast(0), shuffle = false)
+            engine.setPlaybackQueue(entries, currentIndex.coerceAtLeast(0), shuffle = false)
         }
 
         engine.loadMedia(
@@ -382,7 +390,7 @@ class PlayerActivity : ComponentActivity() {
             forceFromStart = fromStart,
             isAudioOnly = isAudioOnly,
             isLiveStream = isLive,
-            keepQueue = isAudioOnly && playlistUris.isNotEmpty(),
+            keepQueue = hasQueue,
         )
     }
 
@@ -476,10 +484,15 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        val shouldResume = wasPlayingBeforePause && !navigatingToSettings
+        wasPlayingBeforePause = false
         backgroundAudioHandedOff = false
         navigatingToSettings = false
         engine.syncSystemVolume()
         configureImmersiveWindow()
+        if (shouldResume && engine.state.value.hasMedia && !engine.state.value.isEnded) {
+            engine.resume()
+        }
     }
 
     override fun onPause() {
@@ -488,6 +501,7 @@ class PlayerActivity : ComponentActivity() {
         val st = engine.state.value
         val isLiveBroadcast = st.mediaType == "TV" || st.mediaType == "SPORT"
         if (!isInPictureInPictureMode && !backgroundAudioHandedOff && !navigatingToSettings && (!latestBgAudioEnabled || isLiveBroadcast)) {
+            wasPlayingBeforePause = st.isPlaying
             engine.pause()
         }
     }
@@ -681,13 +695,24 @@ private fun PlayerScreen(
                 FrameLayout(ctx).apply {
                     val surfaceView = SurfaceView(ctx).apply {
                         keepScreenOn = true
+                        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                            if (v.width > 0 && v.height > 0) {
+                                onSurfaceChanged(v.width, v.height)
+                            }
+                        }
                         holder.addCallback(object : SurfaceHolder.Callback {
                             override fun surfaceCreated(holder: SurfaceHolder) {
                                 val f = holder.surfaceFrame
-                                onAttachSurface(holder.surface, f.width(), f.height())
+                                val w = if (width > 0) width else f.width()
+                                val h = if (height > 0) height else f.height()
+                                onAttachSurface(holder.surface, w, h)
                             }
-                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { onSurfaceChanged(width, height) }
-                            override fun surfaceDestroyed(holder: SurfaceHolder) { onDetachSurface(holder.surface) }
+                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                                onSurfaceChanged(width, height)
+                            }
+                            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                onDetachSurface(holder.surface)
+                            }
                         })
                     }
                     addView(surfaceView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))

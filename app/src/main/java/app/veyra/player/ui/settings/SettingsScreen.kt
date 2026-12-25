@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +42,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,13 +53,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.veyra.player.BuildConfig
+import app.veyra.player.R
 import app.veyra.player.data.media.AudioLanguageResolver
+import app.veyra.player.data.media.FileManagerHelper
 import app.veyra.player.data.model.ScreenOrientationMode
 import app.veyra.player.data.prefs.UserPreferences
 import app.veyra.player.data.prefs.UserPreferencesRepository
@@ -84,6 +94,19 @@ fun SettingsScreen(
     var showAllFilesPrompt by remember { mutableStateOf(false) }
     var showOrientationDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var enlargedQr by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var hasAllFiles by remember { mutableStateOf(FileManagerHelper.hasAllFilesAccess()) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasAllFiles = FileManagerHelper.hasAllFilesAccess()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Scaffold(
         containerColor = LocalBitStreamPalette.current.background,
@@ -191,9 +214,16 @@ fun SettingsScreen(
                         scope.launch {
                             prefsRepo.setScanHiddenFolders(enabled)
                             onLibrarySettingsChanged()
-                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) showAllFilesPrompt = true
+                            if (enabled && !FileManagerHelper.hasAllFilesAccess()) showAllFilesPrompt = true
                         }
                     }
+                    Spacer(Modifier.height(18.dp))
+                    SelectorRow(
+                        title = "All Files Access (Rename / Delete)",
+                        value = if (hasAllFiles) "Granted" else "Grant",
+                        subtitle = if (hasAllFiles) "Ready to rename files/folders and use Recycle Bin" else "Required on Android 11+ to rename or move files to Recycle Bin",
+                        onClick = { FileManagerHelper.openAllFilesAccessSettings(context) },
+                    )
                 }
             }
 
@@ -265,6 +295,67 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     Text("Licensed under GNU GPL-3.0-or-later. SMBv2/v3 via jcifs-ng loopback proxy. YouTube via NewPipeExtractor + Piped fallback. Free Live TV & Sports via iptv-org + ESPN public scoreboards. Live Radio via Radio Browser API.", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary)
                 }
+            }
+
+            item {
+                SettingsCard("BUY ME A COFFEE ☕") {
+                    Text(
+                        "Enjoying BitStream? Support ongoing development & updates by scanning either QR below. Tap any scanner to enlarge.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VeyraColors.TextSecondary,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        QrSupportCard(
+                            title = "UPI / PhonePe",
+                            subtitle = "Aashish Kumar Ray",
+                            drawableRes = R.drawable.qr_upi_phonepe,
+                            modifier = Modifier.weight(1f),
+                            onClick = { enlargedQr = "UPI / PhonePe" to R.drawable.qr_upi_phonepe },
+                        )
+                        QrSupportCard(
+                            title = "PayPal",
+                            subtitle = "Aashish Kumar Ray",
+                            drawableRes = R.drawable.qr_paypal,
+                            modifier = Modifier.weight(1f),
+                            onClick = { enlargedQr = "PayPal" to R.drawable.qr_paypal },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    enlargedQr?.let { (label, resId) ->
+        BitStream3DDialog(
+            title = "Support via $label",
+            onDismissRequest = { enlargedQr = null },
+            buttons = { BitStream3DPillButton("Close", primary = true, onClick = { enlargedQr = null }) },
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.9f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color.White)
+                        .border(1.dp, Color(0x22000000), RoundedCornerShape(18.dp))
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(resId),
+                        contentDescription = "$label QR Code",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Aashish Kumar Ray", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = VeyraColors.TextPrimary)
+                Text("Scan using any compatible app to buy me a coffee ☕", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary, textAlign = TextAlign.Center)
             }
         }
     }
@@ -355,6 +446,45 @@ fun SettingsScreen(
         ) {
             Text("Grant All Files Access on Android 11+ to scan .hidden/.nomedia folders and safely rename or move files to Recycle Bin.", color = VeyraColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
         }
+    }
+}
+
+@Composable
+private fun QrSupportCard(
+    title: String,
+    subtitle: String,
+    drawableRes: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(VeyraColors.Surface2)
+            .border(1.dp, VeyraColors.Hairline, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .padding(4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(drawableRes),
+                contentDescription = "$title QR Code",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(title, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = VeyraColors.TextPrimary, maxLines = 1)
+        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = VeyraColors.TextTertiary, maxLines = 1)
     }
 }
 

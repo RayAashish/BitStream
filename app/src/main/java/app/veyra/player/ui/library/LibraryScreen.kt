@@ -104,6 +104,7 @@ import app.veyra.player.data.db.ChannelEntity
 import app.veyra.player.data.db.NetworkStreamEntity
 import app.veyra.player.data.db.PlaybackRecordEntity
 import app.veyra.player.data.db.RadioStationEntity
+import app.veyra.player.data.media.FileManagerHelper
 import app.veyra.player.data.media.ThumbnailLoader
 import app.veyra.player.data.model.AudioItem
 import app.veyra.player.data.model.MediaFolder
@@ -190,7 +191,16 @@ fun LibraryScreen(
     var showAddStreamDialog by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
     var showBulkDeleteDialog by remember { mutableStateOf(false) }
+    var showAllFilesDialog by remember { mutableStateOf(false) }
     var infoVideo by remember { mutableStateOf<VideoItem?>(null) }
+
+    fun requireAllFilesAccess(action: () -> Unit) {
+        if (FileManagerHelper.hasAllFilesAccess()) {
+            action()
+        } else {
+            showAllFilesDialog = true
+        }
+    }
     var renameTarget by remember { mutableStateOf<RenameTarget?>(null) }
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedFolderPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -434,9 +444,11 @@ fun LibraryScreen(
                                     icon = Icons.Rounded.Edit,
                                     label = "Rename",
                                     onClick = {
-                                        val f = selectedFolders.first()
-                                        renameTarget = RenameTarget.Folder(f.path, f.name)
-                                        selectedFolderPaths = emptySet()
+                                        requireAllFilesAccess {
+                                            val f = selectedFolders.first()
+                                            renameTarget = RenameTarget.Folder(f.path, f.name)
+                                            selectedFolderPaths = emptySet()
+                                        }
                                     },
                                 )
                             }
@@ -444,7 +456,7 @@ fun LibraryScreen(
                                 icon = Icons.Rounded.DeleteOutline,
                                 label = "Delete",
                                 destructive = true,
-                                onClick = { showBulkDeleteDialog = true },
+                                onClick = { requireAllFilesAccess { showBulkDeleteDialog = true } },
                             )
                         }
                     }
@@ -483,11 +495,13 @@ fun LibraryScreen(
                                     icon = Icons.Rounded.Edit,
                                     label = "Rename",
                                     onClick = {
-                                        val v = selectedVideos.firstOrNull()
-                                        val a = selectedAudios.firstOrNull()
-                                        if (v != null) renameTarget = RenameTarget.MediaFile(v.filePath, v.displayName)
-                                        else if (a != null) renameTarget = RenameTarget.MediaFile(a.filePath, a.displayName)
-                                        selectedUris = emptySet()
+                                        requireAllFilesAccess {
+                                            val v = selectedVideos.firstOrNull()
+                                            val a = selectedAudios.firstOrNull()
+                                            if (v != null) renameTarget = RenameTarget.MediaFile(v.filePath, v.displayName)
+                                            else if (a != null) renameTarget = RenameTarget.MediaFile(a.filePath, a.displayName)
+                                            selectedUris = emptySet()
+                                        }
                                     },
                                 )
                             }
@@ -495,7 +509,7 @@ fun LibraryScreen(
                                 icon = Icons.Rounded.DeleteOutline,
                                 label = "Delete",
                                 destructive = true,
-                                onClick = { showBulkDeleteDialog = true },
+                                onClick = { requireAllFilesAccess { showBulkDeleteDialog = true } },
                             )
                         }
                     }
@@ -576,12 +590,12 @@ fun LibraryScreen(
                             }
                         },
                         onPlayAudio = { idx -> launchAudioList(activeFolder.audios, idx, shuffle = false) },
-                        onRenameVideo = { renameTarget = RenameTarget.MediaFile(it.filePath, it.displayName) },
+                        onRenameVideo = { v -> requireAllFilesAccess { renameTarget = RenameTarget.MediaFile(v.filePath, v.displayName) } },
                         onShareVideo = { viewModel.shareFile(it.uri, it.filePath, it.mimeType) },
-                        onDeleteVideo = { viewModel.moveToRecycleBin(it.uri, it.filePath, it.displayName, it.mimeType) },
-                        onRenameAudio = { renameTarget = RenameTarget.MediaFile(it.filePath, it.displayName) },
+                        onDeleteVideo = { v -> requireAllFilesAccess { viewModel.moveToRecycleBin(v.uri, v.filePath, v.displayName, v.mimeType) } },
+                        onRenameAudio = { a -> requireAllFilesAccess { renameTarget = RenameTarget.MediaFile(a.filePath, a.displayName) } },
                         onShareAudio = { viewModel.shareFile(it.uri, it.filePath, "audio/*") },
-                        onDeleteAudio = { viewModel.moveToRecycleBin(it.uri, it.filePath, it.displayName, "audio/*") },
+                        onDeleteAudio = { a -> requireAllFilesAccess { viewModel.moveToRecycleBin(a.uri, a.filePath, a.displayName, "audio/*") } },
                         onMarkCompleted = viewModel::markCompleted,
                         onResetProgress = viewModel::resetProgress,
                         onShowInfo = { infoVideo = it },
@@ -610,10 +624,12 @@ fun LibraryScreen(
                             if (inFolderSelectionMode) toggleFolderSelection(it.path)
                             else viewModel.openFolder(it.path)
                         },
-                        onRenameFolder = { renameTarget = RenameTarget.Folder(it.path, it.name) },
-                        onDeleteFolder = {
-                            selectedFolderPaths = setOf(it.path)
-                            showBulkDeleteDialog = true
+                        onRenameFolder = { f -> requireAllFilesAccess { renameTarget = RenameTarget.Folder(f.path, f.name) } },
+                        onDeleteFolder = { f ->
+                            requireAllFilesAccess {
+                                selectedFolderPaths = setOf(f.path)
+                                showBulkDeleteDialog = true
+                            }
                         },
                         onShareFolder = { f ->
                             val shareList = f.videos.map { Triple(it.uri, it.filePath, it.mimeType) } +
@@ -663,9 +679,9 @@ fun LibraryScreen(
                                         )
                                     }
                                 },
-                                onRename = { renameTarget = RenameTarget.MediaFile(it.filePath, it.displayName) },
+                                onRename = { v -> requireAllFilesAccess { renameTarget = RenameTarget.MediaFile(v.filePath, v.displayName) } },
                                 onShare = { viewModel.shareFile(it.uri, it.filePath, it.mimeType) },
-                                onDelete = { viewModel.moveToRecycleBin(it.uri, it.filePath, it.displayName, it.mimeType) },
+                                onDelete = { v -> requireAllFilesAccess { viewModel.moveToRecycleBin(v.uri, v.filePath, v.displayName, v.mimeType) } },
                                 onMarkCompleted = viewModel::markCompleted,
                                 onResetProgress = viewModel::resetProgress,
                                 onShowInfo = { infoVideo = it },
@@ -687,9 +703,9 @@ fun LibraryScreen(
                         onPlayTrack = { idx -> launchAudioList(allAudios, idx, shuffle = false) },
                         onToggleSelect = { toggleSelection(it.uri) },
                         onEnterSelectMode = { toggleSelection(it.uri) },
-                        onRenameAudio = { renameTarget = RenameTarget.MediaFile(it.filePath, it.displayName) },
+                        onRenameAudio = { a -> requireAllFilesAccess { renameTarget = RenameTarget.MediaFile(a.filePath, a.displayName) } },
                         onShareAudio = { viewModel.shareFile(it.uri, it.filePath, "audio/*") },
-                        onDeleteAudio = { viewModel.moveToRecycleBin(it.uri, it.filePath, it.displayName, "audio/*") },
+                        onDeleteAudio = { a -> requireAllFilesAccess { viewModel.moveToRecycleBin(a.uri, a.filePath, a.displayName, "audio/*") } },
                     )
                 }
 
@@ -859,6 +875,31 @@ fun LibraryScreen(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+        }
+    }
+
+    if (showAllFilesDialog) {
+        BitStream3DDialog(
+            title = "Allow All Files Access",
+            onDismissRequest = { showAllFilesDialog = false },
+            buttons = {
+                BitStream3DPillButton("Not now", onClick = { showAllFilesDialog = false })
+                Spacer(Modifier.width(10.dp))
+                BitStream3DPillButton(
+                    label = "Grant Access",
+                    primary = true,
+                    onClick = {
+                        showAllFilesDialog = false
+                        FileManagerHelper.openAllFilesAccessSettings(context)
+                    },
+                )
+            },
+        ) {
+            Text(
+                "Android 11+ requires All Files Access so BitStream can rename files/folders and move deleted items safely into the Recycle Bin.",
+                color = VeyraColors.TextSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 

@@ -70,7 +70,9 @@ data class QueueEntry(
     val uri: String,
     val title: String,
     val subtitle: String = "",
+    val folderPath: String = "",
     val mediaType: String = "AUDIO",
+    val isAudioOnly: Boolean = mediaType == "AUDIO" || mediaType == "RADIO",
     val isLive: Boolean = false,
 )
 

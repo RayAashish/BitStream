@@ -8,11 +8,12 @@
 - **v1.2.0** — Completed (`96ad8e8`)
 - **v1.3.0** — Completed (`930d1a9`)
 - **v1.4.0** — Completed (`17cb459`)
-- **v1.5.0** (Folder multi-select delete/rename/share, `NEW` badge + `#FAC5B4` light / `#282E3A` dark card tint on both new files and folders with immediate clear on click, Play/Pause icon sync fix directly against `mpv.getPropertyBoolean("pause")`) — Completed & Released
+- **v1.5.0** — Completed (`814ad0f`)
+- **v1.6.0** (`mpv-android #991` surface size/orientation/redraw black-screen & sideways crop fix, `wasPlayingBeforePause` resume fix, unified auto-play next video queue, `All Files Access` 3D prompt on rename/delete + Settings status row, Buy Me a Coffee UPI & PayPal QRs in Settings) — Built & Verified (publishing release)
 
 ## 2. File Map & Key Entry Points
 - Build / Config / Branding:
-  - `app/build.gradle.kts` (`versionName = "1.5.0"`, `versionCode = 15000`), `app/proguard-rules.pro`
+  - `app/build.gradle.kts` (`versionName = "1.6.0"`, `versionCode = 16000`), `app/proguard-rules.pro`
   - `branding/bitstream-icon.svg`, `app/src/main/res/drawable/ic_launcher_{background,foreground,monochrome}.xml` (solid `#FFFFFF` + orange-coral pixel B+Play)
   - `app/src/main/java/app/veyra/player/VeyraApp.kt` (off-main `ensureDefaultsMigrated()` + `YouTubeStreamExtractor.warmup()`)
   - `app/src/main/java/app/veyra/player/di/AppModule.kt` (11-arg `LibraryViewModel` + `SportsRepository` + tighter OkHttp 10s/15s timeouts)
@@ -29,6 +30,7 @@
 - Theme & UI:
   - `app/src/main/java/app/veyra/player/ui/theme/VeyraTheme.kt` (`AppThemeMode`, `BitStreamPalette`, `DarkBitStreamPalette`, `LightBitStreamPalette`, `LocalBitStreamPalette`, observable `VeyraColors` + `ON_RESUME` palette re-apply for `forceDark` Player exits)
   - `app/src/main/java/app/veyra/player/ui/components/{VeyraLogo,BitStream3D}.kt` (orange-coral pixel B+Play; reusable 3D sculpted dropdown menus, dialogs, pill buttons & cards)
+  - `app/src/main/res/drawable-nodpi/{qr_upi_phonepe,qr_paypal}.jpg` (Buy Me a Coffee QR support assets in Settings)
   - `app/src/main/java/app/veyra/player/data/media/FileManagerHelper.kt` (added `shareMultipleFiles` via `ACTION_SEND_MULTIPLE` + `moveMultipleToRecycleBin`)
   - `app/src/main/java/app/veyra/player/ui/library/{LibraryViewModel,LibraryScreen,AudioTab,SportsTab,ChannelsTab,RadioTab}.kt` (8 dynamic tabs, `SortMenuPill` sorting both video & audio inside folders, responsive adaptive grid/row inside folders & on main Folders page, `#FF9933` bars, swipe-down-to-stop / swipe-up-to-open / swipe-skip `FloatingMiniPlayerBar`)
   - `app/src/main/java/app/veyra/player/ui/MainActivity.kt`, `ui/settings/{SettingsActivity,SettingsScreen}.kt`, `ui/trash/RecycleBinActivity.kt` (dynamic `SystemBarStyle`, Theme selector, `Show Live Sports tab`)
@@ -46,10 +48,10 @@
 - Next ideas: audio equalizer/FX, EPG guide, chapter markers, A–B loop.
 
 ## 5. Latest Build & Release Info
-- **Version**: `v1.5.0` (`versionCode = 15000`)
+- **Version**: `v1.6.0` (`versionCode = 16000`)
 - **APKs**:
-  - `BitStream-v1.5.0-arm64-v8a.apk`: `30,246,117` bytes (28.8 MB)
-  - `BitStream-v1.5.0-armeabi-v7a.apk`: `27,926,885` bytes (26.6 MB)
+  - `BitStream-v1.6.0-arm64-v8a.apk`: `30,511,993` bytes (29.1 MB)
+  - `BitStream-v1.6.0-armeabi-v7a.apk`: `28,192,761` bytes (26.9 MB)
 - **Repository**: https://github.com/RayAashish/BitStream
-- **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.5.0/BitStream-v1.5.0-arm64-v8a.apk
-- **Release Commit**: `814ad0f` (tag `v1.5.0`)
+- **Direct Download**: https://github.com/RayAashish/BitStream/releases/download/v1.6.0/BitStream-v1.6.0-arm64-v8a.apk
+- **Release Commit**: _updating after push_
