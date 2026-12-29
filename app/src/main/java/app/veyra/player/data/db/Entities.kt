@@ -13,6 +13,7 @@ data class PlaybackRecordEntity(
     val lastPlayedAt: Long = 0L,
     val playCount: Int = 0,
     val decoderMode: String = "HW",
+    val decoderModeManual: Boolean = false,
     val audioTrackId: Int = -1,
     val subtitleTrackId: Int = -1,
     val secondarySubtitleTrackId: Int = -1,

@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RadioStationEntity::class,
         RecycleBinEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class VeyraDatabase : RoomDatabase() {
@@ -90,6 +90,14 @@ abstract class VeyraDatabase : RoomDatabase() {
                         `deletedAt` INTEGER NOT NULL
                     )
                     """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `playback_records` ADD COLUMN `decoderModeManual` INTEGER NOT NULL DEFAULT 0"
                 )
             }
         }

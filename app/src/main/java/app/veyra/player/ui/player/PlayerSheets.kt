@@ -43,6 +43,7 @@ import app.veyra.player.engine.AspectMode
 import app.veyra.player.engine.DecoderMode
 import app.veyra.player.engine.PlayerState
 import app.veyra.player.engine.TrackInfo
+import app.veyra.player.engine.VideoOutputMode
 import app.veyra.player.ui.theme.LocalBitStreamPalette
 import app.veyra.player.ui.theme.VeyraColors
 import app.veyra.player.util.formatBitrate
@@ -270,6 +271,7 @@ fun SpeedSheet(
 fun DecoderAndInfoSheet(
     state: PlayerState,
     onSelectDecoder: (DecoderMode) -> Unit,
+    onSelectVideoOutput: (VideoOutputMode) -> Unit,
     onSelectAspect: (AspectMode) -> Unit,
     onResetZoom: () -> Unit,
     onDismiss: () -> Unit,
@@ -322,6 +324,35 @@ fun DecoderAndInfoSheet(
                 }
             }
 
+            Text("VIDEO RENDERER", style = MaterialTheme.typography.labelSmall, color = VeyraColors.Cyan)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                VideoOutputMode.entries.forEach { mode ->
+                    val selected = state.videoOutputMode == mode
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) VeyraColors.Accent else VeyraColors.Surface2,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, if (selected) VeyraColors.Accent else VeyraColors.Hairline, RoundedCornerShape(12.dp))
+                            .clickable { onSelectVideoOutput(mode) },
+                    ) {
+                        Column(modifier = Modifier.padding(vertical = 10.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                mode.label,
+                                color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                mode.voName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) VeyraColors.OnAccent.copy(alpha = 0.7f) else VeyraColors.TextTertiary,
+                            )
+                        }
+                    }
+                }
+            }
+
             Text("ASPECT RATIO", style = MaterialTheme.typography.labelSmall, color = VeyraColors.Cyan)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AspectMode.entries.forEach { mode ->
@@ -357,6 +388,7 @@ fun DecoderAndInfoSheet(
                 StatLine("Video Codec", state.videoCodec.ifBlank { "—" })
                 StatLine("Audio Codec", state.audioCodec.ifBlank { "—" })
                 StatLine("Active hwdec", state.hwdecCurrent.ifBlank { state.decoderMode.mpvHwdec })
+                StatLine("Video Output", state.videoOutputMode.voName)
                 StatLine("Video Bitrate", formatBitrate(state.bitrateKbps))
                 StatLine("Volume", "${state.volume}%")
                 StatLine("Zoom / Aspect", "${(state.zoomScale * 100).roundToInt()}% · ${state.aspectMode.label}")

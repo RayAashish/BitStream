@@ -71,6 +71,7 @@ import app.veyra.player.data.model.ScreenOrientationMode
 import app.veyra.player.data.prefs.UserPreferences
 import app.veyra.player.data.prefs.UserPreferencesRepository
 import app.veyra.player.engine.DecoderMode
+import app.veyra.player.engine.VideoOutputMode
 import app.veyra.player.ui.components.BitStream3DCard
 import app.veyra.player.ui.components.BitStream3DDialog
 import app.veyra.player.ui.components.BitStream3DPillButton
@@ -141,6 +142,23 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("${prefs.defaultDecoder.badge}: ${prefs.defaultDecoder.description}", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary)
+                    Spacer(Modifier.height(18.dp))
+                    Text("Video renderer", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp))
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        VideoOutputMode.entries.forEach { mode ->
+                            val selected = prefs.videoOutputMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) VeyraColors.Accent else VeyraColors.Surface2,
+                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).border(1.dp, if (selected) VeyraColors.Accent else VeyraColors.Hairline, RoundedCornerShape(10.dp)).clickable { scope.launch { prefsRepo.setVideoOutputMode(mode) } },
+                            ) {
+                                Text(mode.label, color = if (selected) VeyraColors.OnAccent else VeyraColors.TextPrimary, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 12.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("${prefs.videoOutputMode.label}: ${prefs.videoOutputMode.description}", style = MaterialTheme.typography.bodySmall, color = VeyraColors.TextSecondary)
                     Spacer(Modifier.height(18.dp))
                     BitStreamToggleRow("Auto HW → SW fallback", "Gracefully recover if MediaCodec rejects a stream", prefs.autoDecoderFallback) { scope.launch { prefsRepo.setAutoDecoderFallback(it) } }
                 }

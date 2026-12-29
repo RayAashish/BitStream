@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.util.Log
 import android.view.Surface
 import app.veyra.player.data.db.PlaybackDao
 import app.veyra.player.data.db.PlaybackRecordEntity
@@ -29,21 +30,24 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /**
- * Bulletproof Single-Session Global Playback Engine for BitStream v1.3.0:
- * - Fixes #4 (zombie background audio): strict sessionGeneration + pause/mute/stop/playlist-clear
- *   + abandon audio focus + stop PlaybackService + keep-open=no.
- * - Fixes #5 (black screen with sound): tracks `attachedNativeSurface` identity so dying
- *   PlayerActivity A can never detach B's Surface, never leaks `NewGlobalRef(surface)` inside
- *   libmpv's render.cpp, waits up to 500ms for Surface before loadfile, and rebinds vid/vo cleanly.
- * - Fixes #7 (slow startup / heavy buffering): low-latency FFmpeg probesize/analyzeduration,
- *   cache-pause-initial=no, reconnect flags, stream-buffer-size=512KiB.
+ * Bulletproof Single-Session Global Playback Engine for BitStream:
+ * - Strict sessionGeneration + loadedFileGen + transitioningSession teardown guards so stale
+ *   stop/pause/eof events from a previous file never pause, skip, or mute the new video.
+ * - Synchronous bounded surfaceDetach (2s latch) + force-window=no before attach so Android
+ *   never destroys an ANativeWindow underneath libmpv's active EGL/MediaCodec thread.
+ * - Default vo=gpu-next (mpv 0.41 / libplacebo) with automatic fallback to vo=gpu and user
+ *   selectable renderer, plus shader cache & fonts.conf generation.
+ * - Guarded HW → HW+ → SW auto-fallback with 3.5s cooldown & non-persistent fallback so transient
+ *   or burst MediaCodec errors can never cascade straight to SW or poison Room DB.
  */
 class VeyraPlayerEngine(
     private val appContext: Context,
@@ -54,7 +58,7 @@ class VeyraPlayerEngine(
 ) : MPVLib.EventObserver, MPVLib.LogObserver {
 
     private val engineDispatcher = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "BitStreamMpvThread").apply { isDaemon = true }
+        Thread(runnable, MPV_THREAD_NAME).apply { isDaemon = true }
     }.asCoroutineDispatcher()
     private val engineScope = CoroutineScope(SupervisorJob() + engineDispatcher)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -65,13 +69,20 @@ class VeyraPlayerEngine(
     private var mpv: MPVLib? = null
     private val isInitialized = AtomicBoolean(false)
     private val sessionGeneration = AtomicLong(0L)
+    @Volatile
+    private var loadedFileGen = -1L
+    @Volatile
+    private var transitioningSession = false
 
     @Volatile
     private var activeSurface: Surface? = null
+    @Volatile
     private var activeSurfaceWidth = 0
+    @Volatile
     private var activeSurfaceHeight = 0
     // Only accessed on engineDispatcher to guarantee nativeAttach/Detach pairing
     private var attachedNativeSurface: Surface? = null
+    private var voEnabled = false
 
     private var activePfd: ParcelFileDescriptor? = null
 
@@ -80,8 +91,19 @@ class VeyraPlayerEngine(
     private var extractJob: Job? = null
     private var autoFallbackEnabled = true
     private var allowVolumeBoost = true
+    private val fallbackLock = Any()
+    @Volatile
+    private var activeVideoOutput = VideoOutputMode.GPU_NEXT
+    @Volatile
+    private var attemptedVoFallback = false
+    @Volatile
     private var attemptedHwPlusFallback = false
+    @Volatile
     private var attemptedSwFallback = false
+    @Volatile
+    private var lastFallbackAtMs = 0L
+    @Volatile
+    private var currentDecoderIsManual = false
     private var currentFolderPath = ""
     private var currentExternalSubUri: String? = null
     private var pendingSeparateAudioUrl: String? = null
@@ -110,11 +132,16 @@ class VeyraPlayerEngine(
         allowVolumeBoost = prefs?.allowVolumeBoost ?: true
         preferredAudioLangPref = prefs?.preferredAudioLanguage ?: "auto"
         val initialDecoder = prefs?.defaultDecoder ?: DecoderMode.HW
+        val initialVideoOutput = prefs?.videoOutputMode ?: VideoOutputMode.GPU_NEXT
+        activeVideoOutput = initialVideoOutput
         val initialSpeed = prefs?.defaultPlaybackSpeed ?: 1.0f
         val initialSubScale = prefs?.defaultSubtitleScale ?: 1.0f
         val initialSubPos = prefs?.defaultSubtitlePosY ?: 95
 
         val configDir = File(appContext.filesDir, "mpv").apply { mkdirs() }
+        val cacheDir = File(appContext.cacheDir, "mpv").apply { mkdirs() }
+        ensureFontsConf(configDir)
+
         val instance = MPVLib.create(appContext) ?: run {
             _state.update { it.copy(errorMessage = "Failed to initialize libmpv core") }
             return
@@ -122,18 +149,21 @@ class VeyraPlayerEngine(
 
         instance.setOptionString("config", "yes")
         instance.setOptionString("config-dir", configDir.absolutePath)
+        instance.setOptionString("gpu-shader-cache-dir", cacheDir.absolutePath)
+        instance.setOptionString("icc-cache-dir", cacheDir.absolutePath)
         instance.setOptionString("profile", "fast")
         instance.setOptionString("vo", "null")
         instance.setOptionString("gpu-context", "android")
         instance.setOptionString("opengl-es", "yes")
-        instance.setOptionString("force-window", "yes")
+        // Never enable force-window before a valid Surface/wid is attached (mpv-android / findroid rule)
+        instance.setOptionString("force-window", "no")
         instance.setOptionString("hwdec", initialDecoder.mpvHwdec)
-        instance.setOptionString("hwdec-codecs", "all")
+        instance.setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
         instance.setOptionString("vd-lavc-threads", "0")
         instance.setOptionString("tone-mapping", "auto")
         instance.setOptionString("hdr-compute-peak", "no")
 
-        instance.setOptionString("ao", "audiotrack")
+        instance.setOptionString("ao", "audiotrack,opensles")
         instance.setOptionString("audio-pitch-correction", "yes")
         instance.setOptionString("volume-max", "200")
         instance.setOptionString("volume", "100")
@@ -148,26 +178,23 @@ class VeyraPlayerEngine(
         instance.setOptionString("sub-pos", initialSubPos.toString())
         instance.setOptionString("blend-subtitles", "no")
 
-        // Low-latency, fast-starting streaming cache & reconnect settings (#7)
+        // Generous cache defaults; per-source reconnect/probe tuning is applied in loadResolvedMedia()
         instance.setOptionString("cache", "yes")
         instance.setOptionString("cache-pause-initial", "no")
         instance.setOptionString("cache-pause", "yes")
-        instance.setOptionString("cache-pause-wait", "0.6")
-        instance.setOptionString("cache-secs", "8")
-        instance.setOptionString("demuxer-readahead-secs", "10")
-        instance.setOptionString("demuxer-max-bytes", "24MiB")
-        instance.setOptionString("demuxer-max-back-bytes", "8MiB")
+        instance.setOptionString("cache-pause-wait", "1.0")
+        instance.setOptionString("cache-secs", "12")
+        instance.setOptionString("demuxer-readahead-secs", "12")
+        instance.setOptionString("demuxer-max-bytes", "64MiB")
+        instance.setOptionString("demuxer-max-back-bytes", "32MiB")
         instance.setOptionString("demuxer-seekable-cache", "yes")
-        instance.setOptionString("demuxer-lavf-probesize", "262144")
-        instance.setOptionString("demuxer-lavf-analyzeduration", "1.2")
-        instance.setOptionString("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=3")
         instance.setOptionString("stream-buffer-size", "512KiB")
         instance.setOptionString("network-timeout", "10")
         instance.setOptionString("keep-open", "no")
         instance.setOptionString("idle", "yes")
         instance.setOptionString("save-position-on-quit", "no")
         instance.setOptionString("speed", initialSpeed.toString())
-        instance.setOptionString("user-agent", "BitStream/1.3.0 Android")
+        instance.setOptionString("user-agent", "BitStream/1.6.1 Android")
 
         instance.init()
         instance.addObserver(this)
@@ -206,6 +233,7 @@ class VeyraPlayerEngine(
             it.copy(
                 isInitialized = true,
                 decoderMode = initialDecoder,
+                videoOutputMode = initialVideoOutput,
                 playbackSpeed = initialSpeed,
                 subtitleScale = initialSubScale,
                 subtitlePosY = initialSubPos,
@@ -214,29 +242,65 @@ class VeyraPlayerEngine(
         }
     }
 
+    private fun ensureFontsConf(configDir: File) {
+        val configFile = File(configDir, "fonts.conf")
+        if (configFile.exists()) return
+        val fontCacheDir = File(appContext.cacheDir, "fontconfig").apply { mkdirs() }
+        val xml = """
+            <fontconfig>
+                <dir>/system/fonts/</dir>
+                <dir>/product/fonts/</dir>
+                <cachedir>${fontCacheDir.absolutePath}</cachedir>
+                <alias>
+                    <family>serif</family>
+                    <prefer><family>Noto Serif</family></prefer>
+                </alias>
+                <alias>
+                    <family>sans-serif</family>
+                    <prefer>
+                        <family>Roboto</family>
+                        <family>Noto Sans</family>
+                    </prefer>
+                </alias>
+                <alias>
+                    <family>monospace</family>
+                    <prefer><family>Droid Sans Mono</family></prefer>
+                </alias>
+            </fontconfig>
+        """.trimIndent()
+        runCatching { configFile.writeText(xml) }
+    }
+
     private fun attachNativeSurfaceLocked(instance: MPVLib, surface: Surface, width: Int, height: Int) {
         if (!surface.isValid) return
         // Avoid libmpv-android render.cpp GlobalRef overwrite/black-screen bug!
         if (attachedNativeSurface != null && attachedNativeSurface !== surface) {
             runCatching { instance.setPropertyString("vo", "null") }
+            runCatching { instance.setPropertyString("force-window", "no") }
             runCatching { instance.detachSurface() }
             attachedNativeSurface = null
+            voEnabled = false
         }
         if (attachedNativeSurface !== surface) {
             runCatching { instance.attachSurface(surface) }
             attachedNativeSurface = surface
+            voEnabled = false
         }
-        // Always push android-surface-size BEFORE binding vo=gpu (prevents 0x0 / rotated viewport bug #991!)
+        // Always push android-surface-size BEFORE binding force-window=yes and vo (prevents 0x0 viewport!)
         if (width > 0 && height > 0) {
             runCatching { instance.setPropertyString("android-surface-size", "${width}x${height}") }
         }
         if (!_state.value.isAudioMode) {
             val st = _state.value
-            runCatching { instance.setPropertyString("vo", "gpu") }
-            runCatching { instance.setPropertyString("vid", "auto") }
+            runCatching { instance.setPropertyString("force-window", "yes") }
+            if (!voEnabled) {
+                runCatching { instance.setPropertyString("vo", activeVideoOutput.voName) }
+                runCatching { instance.setPropertyString("vid", "auto") }
+                voEnabled = true
+            }
             applyAspectAndZoomInternal(instance, st.aspectMode, st.zoomScale, st.panX, st.panY)
-            if (st.hasMedia && st.positionMs > 0L) {
-                // Force immediate frame re-render on newly attached SurfaceView
+            // Only force a gentle keyframe redraw when re-attaching a paused mid-video session
+            if (st.hasMedia && st.isPaused && st.videoWidth > 0 && st.positionMs > 0L && !st.isLiveStream) {
                 runCatching { instance.command(arrayOf("seek", "0", "relative+keyframes")) }
             }
         }
@@ -262,14 +326,20 @@ class VeyraPlayerEngine(
         activeSurfaceHeight = height
         engineScope.launch {
             val instance = mpv ?: return@launch
+            if (!sizeChanged && voEnabled) return@launch
             runCatching { instance.setPropertyString("android-surface-size", "${width}x${height}") }
             val st = _state.value
             if (!st.isAudioMode && attachedNativeSurface != null) {
-                runCatching { instance.setPropertyString("vo", "gpu") }
-                runCatching { instance.setPropertyString("vid", "auto") }
+                if (!voEnabled) {
+                    runCatching { instance.setPropertyString("force-window", "yes") }
+                    runCatching { instance.setPropertyString("vo", activeVideoOutput.voName) }
+                    runCatching { instance.setPropertyString("vid", "auto") }
+                    voEnabled = true
+                }
                 applyAspectAndZoomInternal(instance, st.aspectMode, st.zoomScale, st.panX, st.panY)
-                // Workaround for mpv-android #991: force redraw on surface size/orientation shift
-                if (sizeChanged && st.hasMedia && !st.isLiveStream) {
+                // Workaround for mpv-android #991: redraw ONLY when paused after initial frame,
+                // never seek-flush during active playback or initial 4K load!
+                if (sizeChanged && st.hasMedia && !st.isLiveStream && st.isPaused && st.videoWidth > 0 && st.positionMs > 0L) {
                     runCatching { instance.command(arrayOf("seek", "0", "relative+exact")) }
                 }
             }
@@ -281,13 +351,34 @@ class VeyraPlayerEngine(
         if (surface == null || activeSurface === surface) {
             activeSurface = null
         }
-        engineScope.launch {
-            val instance = mpv ?: return@launch
-            val current = attachedNativeSurface ?: return@launch
-            if (surface == null || current === surface) {
+        val detachBlock: () -> Unit = {
+            val instance = mpv
+            val current = attachedNativeSurface
+            if (instance != null && current != null && (surface == null || current === surface)) {
                 runCatching { instance.setPropertyString("vo", "null") }
+                runCatching { instance.setPropertyString("force-window", "no") }
                 runCatching { instance.detachSurface() }
                 attachedNativeSurface = null
+                voEnabled = false
+            }
+        }
+        if (Thread.currentThread().name == MPV_THREAD_NAME) {
+            detachBlock()
+            return
+        }
+        // Block boundedly (matching findroid) so Android does not destroy the ANativeWindow
+        // while libmpv's EGL/MediaCodec thread is still rendering into it.
+        val latch = CountDownLatch(1)
+        engineScope.launch {
+            try {
+                detachBlock()
+            } finally {
+                latch.countDown()
+            }
+        }
+        runCatching {
+            if (!latch.await(SURFACE_DETACH_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                Log.w(LOG_TAG, "mpv did not detach surface within ${SURFACE_DETACH_TIMEOUT_MS}ms")
             }
         }
     }
@@ -365,6 +456,8 @@ class VeyraPlayerEngine(
         separateAudioUrl: String? = null,
     ) {
         val gen = sessionGeneration.incrementAndGet()
+        transitioningSession = true
+        loadedFileGen = -1L
         extractJob?.cancel()
         progressSaveJob?.cancel()
         pendingSeparateAudioUrl = null
@@ -378,11 +471,10 @@ class VeyraPlayerEngine(
         persistCurrentState()
         PlaybackService.stop(appContext)
 
-        // Hard-stop previous source cleanly on mpv thread
+        // Hard-stop previous source cleanly on mpv thread without emitting a stale pause=true race
         engineScope.launch {
             val inst = mpv
             if (inst != null) {
-                runCatching { inst.setPropertyBoolean("pause", true) }
                 runCatching { inst.setPropertyBoolean("mute", true) }
                 runCatching { inst.command(arrayOf("stop")) }
                 runCatching { inst.command(arrayOf("playlist-clear")) }
@@ -484,22 +576,40 @@ class VeyraPlayerEngine(
             autoFallbackEnabled = prefs?.autoDecoderFallback ?: true
             allowVolumeBoost = prefs?.allowVolumeBoost ?: true
             preferredAudioLangPref = prefs?.preferredAudioLanguage ?: "auto"
+            val preferredVo = prefs?.videoOutputMode ?: VideoOutputMode.GPU_NEXT
+            activeVideoOutput = preferredVo
 
-            attemptedHwPlusFallback = false
-            attemptedSwFallback = false
+            synchronized(fallbackLock) {
+                attemptedVoFallback = false
+                attemptedHwPlusFallback = false
+                attemptedSwFallback = false
+                lastFallbackAtMs = 0L
+            }
             currentFolderPath = folderPath
             pendingSeparateAudioUrl = separateAudioUrl
 
             val existing = if (!isLiveStream) runCatching { playbackDao.getByUri(recordUri) }.getOrNull() else null
             val resumeEnabled = prefs?.autoResumeEnabled ?: true
-            pendingResumePositionMs = if (!forceFromStart && !isLiveStream && resumeEnabled && existing != null && !existing.isCompleted && existing.positionMs > 3_000L) {
+            val rawResume = if (!forceFromStart && !isLiveStream && resumeEnabled && existing != null && !existing.isCompleted && existing.positionMs > 3_000L) {
                 existing.positionMs
             } else {
                 0L
             }
+            pendingResumePositionMs = if (existing != null && existing.durationMs > 0L && rawResume >= existing.durationMs - 5_000L) {
+                0L
+            } else {
+                rawResume
+            }
             savedAudioTrackOverride = existing?.audioTrackId ?: -1
 
-            val decoder = existing?.decoderMode?.let(DecoderMode::fromStored) ?: prefs?.defaultDecoder ?: DecoderMode.HW
+            // Only honor per-video decoderMode when manually chosen; ignore auto-fallback-poisoned SW rows!
+            val manualDecoderSaved = existing?.decoderModeManual == true
+            currentDecoderIsManual = manualDecoderSaved
+            val decoder = if (manualDecoderSaved) {
+                DecoderMode.fromStored(existing?.decoderMode)
+            } else {
+                prefs?.defaultDecoder ?: DecoderMode.HW
+            }
             val speed = existing?.playbackSpeed ?: prefs?.defaultPlaybackSpeed ?: 1.0f
             val aspect = existing?.aspectMode?.let(AspectMode::fromStored) ?: AspectMode.FIT
             val subScale = existing?.subtitleScale ?: prefs?.defaultSubtitleScale ?: 1.0f
@@ -514,22 +624,43 @@ class VeyraPlayerEngine(
             closeActiveFd()
             val resolvedSource = resolvePlayableSource(playbackSource, smbUsername, smbPassword)
 
-            // Tune per-media probe & cache for instant startup (#7)
+            val isNetworkSource = resolvedSource.startsWith("http://", true) ||
+                resolvedSource.startsWith("https://", true) ||
+                resolvedSource.startsWith("rtsp://", true) ||
+                resolvedSource.startsWith("rtsps://", true) ||
+                resolvedSource.startsWith("rtmp://", true)
+            val isLocalFileSource = !isNetworkSource
+
+            // Tune per-media probe, cache & reconnect options cleanly (avoid stalling local 4K HDR MKVs)
             if (mediaType == "RADIO") {
                 instance.setPropertyString("demuxer-lavf-probesize", "65536")
                 instance.setPropertyString("demuxer-lavf-analyzeduration", "0.6")
                 instance.setPropertyString("demuxer-max-bytes", "8MiB")
-            } else if (isLiveStream || mediaType == "TV" || mediaType == "SPORT" || mediaType == "STREAM") {
+                instance.setPropertyString("cache-pause", "yes")
+                instance.setPropertyString("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=3")
+            } else if (isLiveStream || mediaType == "TV" || mediaType == "SPORT" || (mediaType == "STREAM" && isNetworkSource)) {
                 instance.setPropertyString("demuxer-lavf-probesize", "262144")
                 instance.setPropertyString("demuxer-lavf-analyzeduration", "1.2")
                 instance.setPropertyString("demuxer-max-bytes", "24MiB")
+                instance.setPropertyString("cache-pause", "yes")
+                instance.setPropertyString("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=3")
+            } else if (isLocalFileSource) {
+                instance.setPropertyString("demuxer-lavf-probesize", "5000000")
+                instance.setPropertyString("demuxer-lavf-analyzeduration", "5.0")
+                instance.setPropertyString("demuxer-max-bytes", "64MiB")
+                instance.setPropertyString("demuxer-max-back-bytes", "32MiB")
+                instance.setPropertyString("cache-pause", "no")
+                instance.setPropertyString("demuxer-lavf-o", "")
             } else {
-                instance.setPropertyString("demuxer-lavf-probesize", "524288")
-                instance.setPropertyString("demuxer-lavf-analyzeduration", "1.5")
-                instance.setPropertyString("demuxer-max-bytes", "32MiB")
+                instance.setPropertyString("demuxer-lavf-probesize", "1048576")
+                instance.setPropertyString("demuxer-lavf-analyzeduration", "2.0")
+                instance.setPropertyString("demuxer-max-bytes", "64MiB")
+                instance.setPropertyString("demuxer-max-back-bytes", "32MiB")
+                instance.setPropertyString("cache-pause", "yes")
+                instance.setPropertyString("demuxer-lavf-o", "")
             }
 
-            instance.setPropertyString("user-agent", httpHeaders["User-Agent"] ?: "BitStream/1.3.0 Android")
+            instance.setPropertyString("user-agent", httpHeaders["User-Agent"] ?: "BitStream/1.6.1 Android")
             instance.setPropertyString("referrer", httpHeaders["Referer"].orEmpty())
 
             instance.setPropertyString("hwdec", decoder.mpvHwdec)
@@ -543,11 +674,17 @@ class VeyraPlayerEngine(
 
             if (isAudioOnly) {
                 instance.setPropertyString("vo", "null")
+                instance.setPropertyString("force-window", "no")
                 instance.setPropertyString("vid", "no")
+                voEnabled = false
             } else {
                 instance.setPropertyString("vid", "auto")
                 if (attachedNativeSurface != null) {
-                    instance.setPropertyString("vo", "gpu")
+                    instance.setPropertyString("force-window", "yes")
+                    if (!voEnabled) {
+                        instance.setPropertyString("vo", activeVideoOutput.voName)
+                        voEnabled = true
+                    }
                 }
             }
             applyAspectAndZoomInternal(instance, aspect, zoom, panX, panY)
@@ -572,7 +709,16 @@ class VeyraPlayerEngine(
                     errorMessage = null,
                     positionMs = pendingResumePositionMs,
                     durationMs = existing?.durationMs ?: 0L,
+                    bufferedMs = 0L,
+                    videoWidth = 0,
+                    videoHeight = 0,
+                    fps = 0.0,
+                    videoCodec = "",
+                    audioCodec = "",
+                    hwdecCurrent = "",
+                    bitrateKbps = 0L,
                     decoderMode = decoder,
+                    videoOutputMode = activeVideoOutput,
                     playbackSpeed = speed,
                     aspectMode = aspect,
                     subtitleScale = subScale,
@@ -592,6 +738,9 @@ class VeyraPlayerEngine(
                 )
             }
 
+            if (gen != sessionGeneration.get()) return@launch
+            loadedFileGen = gen
+            transitioningSession = false
             instance.setPropertyBoolean("pause", false)
             instance.command(arrayOf("loadfile", resolvedSource, "replace"))
             _state.update { it.copy(isPlaying = !it.isEnded, isPaused = false) }
@@ -676,17 +825,50 @@ class VeyraPlayerEngine(
 
     fun seekBy(deltaMs: Long) = seekTo(_state.value.positionMs + deltaMs, exact = false)
 
-    fun setDecoderMode(mode: DecoderMode, banner: String? = "Decoder: ${mode.badge}") {
+    fun setDecoderMode(
+        mode: DecoderMode,
+        banner: String? = "Decoder: ${mode.badge}",
+        persist: Boolean = true,
+        manual: Boolean = true,
+    ) {
+        currentDecoderIsManual = manual
         _state.update { it.copy(decoderMode = mode) }
         engineScope.launch {
             val instance = mpv ?: return@launch
             val currentPosSec = (_state.value.positionMs / 1000.0).coerceAtLeast(0.0)
             instance.setPropertyString("hwdec", mode.mpvHwdec)
             if (_state.value.hasMedia && !_state.value.isLiveStream && currentPosSec > 0.1) {
-                instance.command(arrayOf("seek", currentPosSec.toString(), "absolute+exact"))
+                // Use keyframe seek instead of exact seek to avoid multi-second 4K HEVC SW stalls
+                instance.command(arrayOf("seek", currentPosSec.toString(), "absolute+keyframes"))
             }
             banner?.let(::showBanner)
-            persistCurrentState()
+            if (persist) persistCurrentState()
+        }
+    }
+
+    fun setVideoOutputMode(
+        mode: VideoOutputMode,
+        banner: String? = "Renderer: ${mode.label}",
+        persist: Boolean = true,
+    ) {
+        activeVideoOutput = mode
+        _state.update { it.copy(videoOutputMode = mode) }
+        if (persist) {
+            ioScope.launch { prefsRepo.setVideoOutputMode(mode) }
+        }
+        engineScope.launch {
+            val instance = mpv ?: return@launch
+            val st = _state.value
+            if (!st.isAudioMode && attachedNativeSurface != null) {
+                runCatching { instance.setPropertyString("force-window", "yes") }
+                runCatching { instance.setPropertyString("vo", mode.voName) }
+                voEnabled = true
+                applyAspectAndZoomInternal(instance, st.aspectMode, st.zoomScale, st.panX, st.panY)
+                if (st.hasMedia && !st.isLiveStream && st.positionMs > 0L) {
+                    runCatching { instance.command(arrayOf("seek", "0", "relative+keyframes")) }
+                }
+            }
+            banner?.let(::showBanner)
         }
     }
 
@@ -884,6 +1066,7 @@ class VeyraPlayerEngine(
                 lastPlayedAt = System.currentTimeMillis(),
                 playCount = (prev?.playCount ?: 0) + if (forceRecord || prev == null) 1 else 0,
                 decoderMode = snapshot.decoderMode.name,
+                decoderModeManual = currentDecoderIsManual,
                 audioTrackId = snapshot.activeAudioTrackId, subtitleTrackId = snapshot.activeSubtitleTrackId,
                 secondarySubtitleTrackId = snapshot.activeSecondarySubtitleTrackId,
                 externalSubtitleUri = currentExternalSubUri ?: prev?.externalSubtitleUri,
@@ -904,6 +1087,8 @@ class VeyraPlayerEngine(
      */
     fun stopPlayback() {
         sessionGeneration.incrementAndGet()
+        transitioningSession = true
+        loadedFileGen = -1L
         extractJob?.cancel()
         progressSaveJob?.cancel()
         pendingSeparateAudioUrl = null
@@ -919,6 +1104,8 @@ class VeyraPlayerEngine(
                 runCatching { inst.command(arrayOf("stop")) }
                 runCatching { inst.command(arrayOf("playlist-clear")) }
                 runCatching { inst.setPropertyString("vo", "null") }
+                runCatching { inst.setPropertyString("force-window", "no") }
+                voEnabled = false
             }
             closeActiveFd()
             smbProxyServer.stop()
@@ -976,26 +1163,68 @@ class VeyraPlayerEngine(
     }
 
     private fun attemptAutoFallback(reason: String) {
-        if (!autoFallbackEnabled) return
-        val currentMode = _state.value.decoderMode
-        when {
-            currentMode == DecoderMode.HW && !attemptedHwPlusFallback -> {
-                attemptedHwPlusFallback = true
-                setDecoderMode(DecoderMode.HW_PLUS, "HW failed → Switched to HW+ ($reason)")
+        if (!autoFallbackEnabled || _state.value.isAudioMode) return
+        if (transitioningSession || loadedFileGen != sessionGeneration.get()) return
+        val now = System.currentTimeMillis()
+        val nextMode: DecoderMode?
+        val banner: String?
+        synchronized(fallbackLock) {
+            // Prevent a burst of log lines from the same failure cascading HW → HW+ → SW instantaneously!
+            if (now - lastFallbackAtMs < FALLBACK_COOLDOWN_MS) return
+            val currentMode = _state.value.decoderMode
+            when {
+                currentMode == DecoderMode.HW && !attemptedHwPlusFallback -> {
+                    attemptedHwPlusFallback = true
+                    lastFallbackAtMs = now
+                    nextMode = DecoderMode.HW_PLUS
+                    banner = "HW failed → Switched to HW+ ($reason)"
+                }
+                (currentMode == DecoderMode.HW || currentMode == DecoderMode.HW_PLUS) && !attemptedSwFallback -> {
+                    attemptedSwFallback = true
+                    lastFallbackAtMs = now
+                    nextMode = DecoderMode.SW
+                    banner = "Switched to SW decoder ($reason)"
+                }
+                else -> {
+                    nextMode = null
+                    banner = null
+                }
             }
-            (currentMode == DecoderMode.HW || currentMode == DecoderMode.HW_PLUS) && !attemptedSwFallback -> {
-                attemptedSwFallback = true
-                setDecoderMode(DecoderMode.SW, "Switched to SW decoder ($reason)")
+        }
+        if (nextMode != null) {
+            // Never persist auto-fallback mode so reopening retries HW cleanly
+            setDecoderMode(nextMode, banner, persist = false, manual = false)
+        }
+    }
+
+    private fun attemptVoFallback(reason: String) {
+        if (_state.value.isAudioMode) return
+        val shouldFallback = synchronized(fallbackLock) {
+            if (activeVideoOutput == VideoOutputMode.GPU_NEXT && !attemptedVoFallback) {
+                attemptedVoFallback = true
+                true
+            } else {
+                false
             }
+        }
+        if (shouldFallback) {
+            Log.w(LOG_TAG, "Falling back from gpu-next to gpu ($reason)")
+            setVideoOutputMode(VideoOutputMode.GPU, "Switched renderer to GPU ($reason)", persist = false)
         }
     }
 
     override fun event(eventId: Int) {
         val instance = mpv ?: return
         val eventGen = sessionGeneration.get()
+        val isCurrentLoaded = (eventGen == loadedFileGen && !transitioningSession)
         when (eventId) {
-            MpvEvent.MPV_EVENT_START_FILE -> _state.update { it.copy(isBuffering = true, errorMessage = null, isEnded = false) }
+            MpvEvent.MPV_EVENT_START_FILE -> {
+                if (isCurrentLoaded) {
+                    _state.update { it.copy(isBuffering = true, errorMessage = null, isEnded = false) }
+                }
+            }
             MpvEvent.MPV_EVENT_FILE_LOADED -> {
+                if (!isCurrentLoaded) return
                 val actualPaused = runCatching { instance.getPropertyBoolean("pause") }.getOrNull() ?: false
                 _state.update {
                     it.copy(
@@ -1006,19 +1235,23 @@ class VeyraPlayerEngine(
                     )
                 }
                 engineScope.launch {
-                    if (eventGen != sessionGeneration.get()) return@launch
+                    if (eventGen != loadedFileGen || transitioningSession) return@launch
                     val sepAudio = pendingSeparateAudioUrl
                     if (!sepAudio.isNullOrBlank()) {
                         pendingSeparateAudioUrl = null
                         instance.command(arrayOf("audio-add", sepAudio, "select"))
                     }
-                    // Ensure video output & exact Surface size stay bound after file load (#5 / #991)
+                    // Ensure video output & exact Surface size stay bound after file load
                     if (!_state.value.isAudioMode && attachedNativeSurface != null) {
                         if (activeSurfaceWidth > 0 && activeSurfaceHeight > 0) {
                             runCatching { instance.setPropertyString("android-surface-size", "${activeSurfaceWidth}x${activeSurfaceHeight}") }
                         }
-                        runCatching { instance.setPropertyString("vo", "gpu") }
-                        runCatching { instance.setPropertyString("vid", "auto") }
+                        if (!voEnabled) {
+                            runCatching { instance.setPropertyString("force-window", "yes") }
+                            runCatching { instance.setPropertyString("vo", activeVideoOutput.voName) }
+                            runCatching { instance.setPropertyString("vid", "auto") }
+                            voEnabled = true
+                        }
                         val st = _state.value
                         applyAspectAndZoomInternal(instance, st.aspectMode, st.zoomScale, st.panX, st.panY)
                     }
@@ -1037,8 +1270,9 @@ class VeyraPlayerEngine(
                 }
             }
             MpvEvent.MPV_EVENT_VIDEO_RECONFIG -> {
+                if (!isCurrentLoaded) return
                 engineScope.launch {
-                    if (eventGen != sessionGeneration.get()) return@launch
+                    if (eventGen != loadedFileGen || transitioningSession) return@launch
                     val w = runCatching { instance.getPropertyInt("video-params/w") }.getOrNull() ?: 0
                     val h = runCatching { instance.getPropertyInt("video-params/h") }.getOrNull() ?: 0
                     val fps = runCatching { instance.getPropertyDouble("container-fps") }.getOrNull() ?: 0.0
@@ -1051,6 +1285,7 @@ class VeyraPlayerEngine(
                 }
             }
             MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+                if (!isCurrentLoaded) return
                 val actualPaused = runCatching { instance.getPropertyBoolean("pause") }.getOrNull() ?: false
                 _state.update {
                     it.copy(
@@ -1062,15 +1297,18 @@ class VeyraPlayerEngine(
                 }
             }
             MpvEvent.MPV_EVENT_END_FILE -> {
-                if (eventGen == sessionGeneration.get() && _state.value.hasMedia && lastAutoAdvancedGen != eventGen) {
+                if (isCurrentLoaded && _state.value.hasMedia && lastAutoAdvancedGen != eventGen) {
                     val st = _state.value
                     val eof = runCatching { instance.getPropertyBoolean("eof-reached") }.getOrNull() ?: false
                     val nearEnd = st.durationMs > 0L && st.positionMs >= st.durationMs - 2_000L
                     if (!st.isLiveStream && (eof || nearEnd)) {
                         lastAutoAdvancedGen = eventGen
                         persistCurrentState()
-                        if (skipQueueNext(autoAdvance = true)) return
-                        _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
+                        engineScope.launch {
+                            if (eventGen == loadedFileGen && !skipQueueNext(autoAdvance = true)) {
+                                _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
+                            }
+                        }
                     }
                 }
             }
@@ -1079,6 +1317,7 @@ class VeyraPlayerEngine(
 
     override fun eventProperty(property: String) {}
     override fun eventProperty(property: String, value: Long) {
+        if (transitioningSession || loadedFileGen != sessionGeneration.get()) return
         when (property) {
             "video-params/w" -> _state.update { it.copy(videoWidth = value.toInt()) }
             "video-params/h" -> _state.update { it.copy(videoHeight = value.toInt()) }
@@ -1087,18 +1326,11 @@ class VeyraPlayerEngine(
         }
     }
     override fun eventProperty(property: String, value: Double) {
+        if (transitioningSession || loadedFileGen != sessionGeneration.get()) return
         when (property) {
             "time-pos" -> {
                 val posMs = (value * 1000.0).toLong().coerceAtLeast(0L)
-                _state.update { cur ->
-                    val needsSync = cur.hasMedia && !cur.isEnded && cur.isPlaying == cur.isPaused
-                    if (needsSync) {
-                        val paused = runCatching { mpv?.getPropertyBoolean("pause") }.getOrNull() ?: cur.isPaused
-                        cur.copy(positionMs = posMs, isPaused = paused, isPlaying = !paused)
-                    } else {
-                        cur.copy(positionMs = posMs)
-                    }
-                }
+                _state.update { it.copy(positionMs = posMs) }
             }
             "duration" -> _state.update { it.copy(durationMs = (value * 1000.0).toLong().coerceAtLeast(0L)) }
             "demuxer-cache-time" -> _state.update { it.copy(bufferedMs = (value * 1000.0).toLong().coerceAtLeast(0L)) }
@@ -1106,25 +1338,32 @@ class VeyraPlayerEngine(
         }
     }
     override fun eventProperty(property: String, value: Boolean) {
+        val eventGen = sessionGeneration.get()
+        if (transitioningSession || loadedFileGen != eventGen) return
         when (property) {
             "pause" -> _state.update { it.copy(isPaused = value, isPlaying = !value && !it.isEnded && it.hasMedia) }
             "paused-for-cache" -> _state.update { it.copy(isBuffering = value) }
             "seeking" -> _state.update { it.copy(isSeeking = value) }
             "eof-reached" -> {
-                val eventGen = sessionGeneration.get()
                 if (value && _state.value.hasMedia && lastAutoAdvancedGen != eventGen) {
                     val st = _state.value
+                    lastAutoAdvancedGen = eventGen
                     if (!st.isLiveStream) {
-                        lastAutoAdvancedGen = eventGen
                         persistCurrentState()
-                        if (skipQueueNext(autoAdvance = true)) return
+                        engineScope.launch {
+                            if (eventGen == loadedFileGen && !skipQueueNext(autoAdvance = true)) {
+                                _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
+                            }
+                        }
+                    } else {
+                        _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
                     }
-                    _state.update { it.copy(isEnded = true, isPlaying = false, isPaused = true) }
                 }
             }
         }
     }
     override fun eventProperty(property: String, value: String) {
+        if (transitioningSession || loadedFileGen != sessionGeneration.get()) return
         when (property) {
             "video-codec" -> _state.update { it.copy(videoCodec = value) }
             "audio-codec-name" -> _state.update { it.copy(audioCodec = value) }
@@ -1136,15 +1375,40 @@ class VeyraPlayerEngine(
     }
 
     override fun logMessage(prefix: String, level: Int, text: String) {
+        val clean = text.trim()
+        if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_WARN && clean.isNotEmpty()) {
+            if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR) {
+                Log.e(LOG_TAG, "[$prefix] $clean")
+            } else {
+                Log.w(LOG_TAG, "[$prefix] $clean")
+            }
+        }
         if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR) {
-            val lower = text.lowercase()
+            val lower = clean.lowercase()
+            val isActiveSession = !transitioningSession && loadedFileGen == sessionGeneration.get()
             when {
-                lower.contains("mediacodec") || lower.contains("hwdec") || lower.contains("hardware decoding failed") -> attemptAutoFallback("codec unsupported")
-                lower.contains("failed to open") && _state.value.hasMedia && !_state.value.isPlaying -> {
-                    _state.update { it.copy(isBuffering = false, errorMessage = if (it.isLiveStream) "Stream offline or unreachable. Tap retry or pick another channel." else text.trim().take(180)) }
+                isActiveSession && isFatalVoError(lower) -> attemptVoFallback("renderer error")
+                isActiveSession && isFatalHwdecError(lower) -> attemptAutoFallback("codec unsupported")
+                isActiveSession && lower.contains("failed to open") && _state.value.hasMedia && !_state.value.isPlaying -> {
+                    _state.update { it.copy(isBuffering = false, errorMessage = if (it.isLiveStream) "Stream offline or unreachable. Tap retry or pick another channel." else clean.take(180)) }
                 }
             }
         }
+    }
+
+    private fun isFatalHwdecError(lower: String): Boolean {
+        return lower.contains("hardware decoding failed") ||
+            lower.contains("failed to initialize hardware decoder") ||
+            lower.contains("error configuring mediacodec") ||
+            lower.contains("mediacodec") && (lower.contains("failed") || lower.contains("error") || lower.contains("unsupported") || lower.contains("could not")) ||
+            lower.contains("hwdec") && (lower.contains("failed") || lower.contains("error") || lower.contains("unsupported"))
+    }
+
+    private fun isFatalVoError(lower: String): Boolean {
+        return lower.contains("error opening/initializing the selected video_out") ||
+            lower.contains("could not initialize libplacebo") ||
+            lower.contains("error initializing gpu-next") ||
+            (lower.contains("egl") && (lower.contains("failed to create") || lower.contains("egl_bad_")))
     }
 
     private fun isAudioFilePath(str: String): Boolean {
@@ -1155,5 +1419,12 @@ class VeyraPlayerEngine(
     private fun deriveTitle(uriString: String): String {
         val last = uriString.substringAfterLast('/').substringBefore('?')
         return runCatching { Uri.decode(last) }.getOrDefault(last).ifBlank { "Stream" }
+    }
+
+    companion object {
+        private const val LOG_TAG = "BitStreamMpv"
+        private const val MPV_THREAD_NAME = "BitStreamMpvThread"
+        private const val SURFACE_DETACH_TIMEOUT_MS = 2_000L
+        private const val FALLBACK_COOLDOWN_MS = 3_500L
     }
 }

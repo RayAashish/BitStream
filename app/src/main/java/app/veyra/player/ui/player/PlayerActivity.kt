@@ -20,7 +20,6 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -141,6 +140,7 @@ import app.veyra.player.engine.PlaybackService
 import app.veyra.player.engine.PlayerState
 import app.veyra.player.engine.QueueEntry
 import app.veyra.player.engine.VeyraPlayerEngine
+import app.veyra.player.engine.VideoOutputMode
 import app.veyra.player.ui.components.BitStream3DDialog
 import app.veyra.player.ui.components.BitStream3DDropdownMenu
 import app.veyra.player.ui.components.BitStream3DMenuDivider
@@ -272,6 +272,7 @@ class PlayerActivity : ComponentActivity() {
                     onSeekTo = engine::seekTo,
                     onCycleDecoder = engine::cycleDecoderMode,
                     onSelectDecoder = { engine.setDecoderMode(it) },
+                    onSelectVideoOutput = { engine.setVideoOutputMode(it) },
                     onSelectAspect = engine::setAspectMode,
                     onResetZoom = engine::resetZoomAndPan,
                     onRetryCurrent = { handleLaunchIntent(intent) },
@@ -513,8 +514,15 @@ class PlayerActivity : ComponentActivity() {
         if (!isInPictureInPictureMode && !isChangingConfigurations && !navigatingToSettings && !backgroundAudioHandedOff &&
             (!latestBgAudioEnabled || isLiveBroadcast)
         ) {
-            // Hard stop so audio never lingers invisibly when leaving via Home/Recents/gestures
-            engine.stopPlayback()
+            if (isFinishing || isLiveBroadcast) {
+                // Hard stop when exiting or leaving live TV/Sports so no audio lingers
+                engine.stopPlayback()
+            } else {
+                // Pause and drop foreground service on brief backgrounding / screen lock
+                // so audio is completely silent without destroying the loaded video session
+                engine.pause()
+                PlaybackService.stop(this)
+            }
         }
     }
 
@@ -610,6 +618,7 @@ private fun PlayerScreen(
     onSeekTo: (Long, Boolean) -> Unit,
     onCycleDecoder: () -> Unit,
     onSelectDecoder: (DecoderMode) -> Unit,
+    onSelectVideoOutput: (VideoOutputMode) -> Unit,
     onSelectAspect: (AspectMode) -> Unit,
     onResetZoom: () -> Unit,
     onRetryCurrent: () -> Unit,
@@ -686,36 +695,37 @@ private fun PlayerScreen(
     val glassBg = if (isDark) VeyraColors.GlassBg else Color(0xF2FFFFFF)
     val ink = if (isDark) Color.White else Color(0xFF0D1016)
     val inkSub = if (isDark) VeyraColors.TextSecondary else Color(0xFF525B6B)
-    val canvasBg = if (state.isAudioMode) palette.background else Color.Black
+    val canvasBg = if (state.isAudioMode) palette.background else Color.Transparent
 
     Box(modifier = Modifier.fillMaxSize().background(canvasBg)) {
         // Dedicated zero-copy SurfaceView (never TextureView!)
         AndroidView(
             factory = { ctx ->
-                FrameLayout(ctx).apply {
-                    val surfaceView = SurfaceView(ctx).apply {
-                        keepScreenOn = true
-                        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                            if (v.width > 0 && v.height > 0) {
-                                onSurfaceChanged(v.width, v.height)
-                            }
+                SurfaceView(ctx).apply {
+                    keepScreenOn = true
+                    addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                        val newW = right - left
+                        val newH = bottom - top
+                        val oldW = oldRight - oldLeft
+                        val oldH = oldBottom - oldTop
+                        if (newW > 0 && newH > 0 && (newW != oldW || newH != oldH)) {
+                            onSurfaceChanged(newW, newH)
                         }
-                        holder.addCallback(object : SurfaceHolder.Callback {
-                            override fun surfaceCreated(holder: SurfaceHolder) {
-                                val f = holder.surfaceFrame
-                                val w = if (width > 0) width else f.width()
-                                val h = if (height > 0) height else f.height()
-                                onAttachSurface(holder.surface, w, h)
-                            }
-                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                                onSurfaceChanged(width, height)
-                            }
-                            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                onDetachSurface(holder.surface)
-                            }
-                        })
                     }
-                    addView(surfaceView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                    holder.addCallback(object : SurfaceHolder.Callback {
+                        override fun surfaceCreated(holder: SurfaceHolder) {
+                            val f = holder.surfaceFrame
+                            val w = if (width > 0) width else f.width()
+                            val h = if (height > 0) height else f.height()
+                            onAttachSurface(holder.surface, w, h)
+                        }
+                        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                            onSurfaceChanged(width, height)
+                        }
+                        override fun surfaceDestroyed(holder: SurfaceHolder) {
+                            onDetachSurface(holder.surface)
+                        }
+                    })
                 }
             },
             modifier = Modifier.fillMaxSize(),
@@ -884,6 +894,7 @@ private fun PlayerScreen(
                             IconButton(onClick = { showOverflowMenu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = ink) }
                             BitStream3DDropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }, minWidth = 220.dp) {
                                 BitStream3DMenuItem("Decoder: ${state.decoderMode.badge} (cycle)", leadingIcon = Icons.Rounded.Memory, onClick = { showOverflowMenu = false; onCycleDecoder() })
+                                BitStream3DMenuItem("Renderer: ${state.videoOutputMode.label} (switch)", leadingIcon = Icons.Rounded.AspectRatio, onClick = { showOverflowMenu = false; onSelectVideoOutput(state.videoOutputMode.next()) })
                                 BitStream3DMenuItem("Orientation: ${prefs.playerOrientationMode.label}", leadingIcon = Icons.Rounded.ScreenRotation, onClick = { showOverflowMenu = false; showOrientationDialog = true })
                                 BitStream3DMenuItem("Background audio: ${if (prefs.backgroundAudioEnabled) "ON" else "OFF"}", leadingIcon = Icons.Rounded.Headphones, selected = prefs.backgroundAudioEnabled, onClick = { showOverflowMenu = false; onToggleBgAudio() })
                                 BitStream3DMenuDivider()
@@ -1048,7 +1059,7 @@ private fun PlayerScreen(
         PlayerSheetType.AUDIO -> AudioTrackSheet(state, onSelectAudio, onToggleMute, onAudioDelayChange) { activeSheet = PlayerSheetType.NONE }
         PlayerSheetType.SUBTITLES -> SubtitleSheet(state, onSelectSub, onSelectSecondarySub, onPickExternalSub, onSubDelayChange, onSubScaleChange, onSubPosChange, onJumpSubLine) { activeSheet = PlayerSheetType.NONE }
         PlayerSheetType.SPEED -> SpeedSheet(state.playbackSpeed, { onSpeedChange(it, false) }) { activeSheet = PlayerSheetType.NONE }
-        PlayerSheetType.INFO -> DecoderAndInfoSheet(state, onSelectDecoder, onSelectAspect, onResetZoom) { activeSheet = PlayerSheetType.NONE }
+        PlayerSheetType.INFO -> DecoderAndInfoSheet(state, onSelectDecoder, onSelectVideoOutput, onSelectAspect, onResetZoom) { activeSheet = PlayerSheetType.NONE }
         PlayerSheetType.NONE -> Unit
     }
 }

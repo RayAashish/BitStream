@@ -35,7 +35,11 @@ val appModule = module {
             VeyraDatabase::class.java,
             "veyra.db",
         )
-            .addMigrations(VeyraDatabase.MIGRATION_1_2, VeyraDatabase.MIGRATION_2_3)
+            .addMigrations(
+                VeyraDatabase.MIGRATION_1_2,
+                VeyraDatabase.MIGRATION_2_3,
+                VeyraDatabase.MIGRATION_3_4,
+            )
             .fallbackToDestructiveMigration(true)
             .build()
     }

@@ -13,6 +13,7 @@ import app.veyra.player.data.model.AudioSortOrder
 import app.veyra.player.data.model.ScreenOrientationMode
 import app.veyra.player.data.model.SortOrder
 import app.veyra.player.engine.DecoderMode
+import app.veyra.player.engine.VideoOutputMode
 import app.veyra.player.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -21,6 +22,7 @@ private val Context.veyraDataStore: DataStore<Preferences> by preferencesDataSto
 
 data class UserPreferences(
     val defaultDecoder: DecoderMode = DecoderMode.HW,
+    val videoOutputMode: VideoOutputMode = VideoOutputMode.GPU_NEXT,
     val autoDecoderFallback: Boolean = true,
     val seekStepSeconds: Int = 10,
     val doubleTapSeekEnabled: Boolean = true,
@@ -52,6 +54,7 @@ class UserPreferencesRepository(private val context: Context) {
     private object Keys {
         val SCHEMA_VERSION = intPreferencesKey("prefs_schema_version")
         val DEFAULT_DECODER = stringPreferencesKey("default_decoder")
+        val VIDEO_OUTPUT = stringPreferencesKey("video_output_mode")
         val AUTO_FALLBACK = booleanPreferencesKey("auto_fallback")
         val SEEK_STEP = intPreferencesKey("seek_step_sec")
         val DOUBLE_TAP_SEEK = booleanPreferencesKey("double_tap_seek")
@@ -82,6 +85,7 @@ class UserPreferencesRepository(private val context: Context) {
     val preferences: Flow<UserPreferences> = context.veyraDataStore.data.map { p ->
         UserPreferences(
             defaultDecoder = p[Keys.DEFAULT_DECODER]?.let { runCatching { DecoderMode.valueOf(it) }.getOrNull() } ?: DecoderMode.HW,
+            videoOutputMode = VideoOutputMode.fromStored(p[Keys.VIDEO_OUTPUT]),
             autoDecoderFallback = p[Keys.AUTO_FALLBACK] ?: true,
             seekStepSeconds = p[Keys.SEEK_STEP] ?: 10,
             doubleTapSeekEnabled = p[Keys.DOUBLE_TAP_SEEK] ?: true,
@@ -127,6 +131,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setDefaultDecoder(mode: DecoderMode) { context.veyraDataStore.edit { it[Keys.DEFAULT_DECODER] = mode.name } }
+    suspend fun setVideoOutputMode(mode: VideoOutputMode) { context.veyraDataStore.edit { it[Keys.VIDEO_OUTPUT] = mode.name } }
     suspend fun setAutoDecoderFallback(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.AUTO_FALLBACK] = enabled } }
     suspend fun setSeekStepSeconds(seconds: Int) { context.veyraDataStore.edit { it[Keys.SEEK_STEP] = seconds.coerceIn(5, 60) } }
     suspend fun setDoubleTapSeekEnabled(enabled: Boolean) { context.veyraDataStore.edit { it[Keys.DOUBLE_TAP_SEEK] = enabled } }

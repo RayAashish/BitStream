@@ -18,6 +18,22 @@ enum class DecoderMode(val badge: String, val mpvHwdec: String, val description:
     }
 }
 
+enum class VideoOutputMode(val voName: String, val label: String, val description: String) {
+    GPU_NEXT("gpu-next", "GPU-Next", "libplacebo renderer (recommended for 4K HDR & 10-bit HEVC)"),
+    GPU("gpu", "GPU", "Legacy OpenGL ES renderer for compatibility on older drivers"),
+    ;
+
+    fun next(): VideoOutputMode = when (this) {
+        GPU_NEXT -> GPU
+        GPU -> GPU_NEXT
+    }
+
+    companion object {
+        fun fromStored(value: String?): VideoOutputMode =
+            entries.firstOrNull { it.name == value } ?: GPU_NEXT
+    }
+}
+
 enum class AspectMode(val label: String) {
     FIT("Fit"),
     STRETCH("Stretch"),
@@ -107,6 +123,7 @@ data class PlayerState(
     val hwdecCurrent: String = "",
     val bitrateKbps: Long = 0L,
     val decoderMode: DecoderMode = DecoderMode.HW,
+    val videoOutputMode: VideoOutputMode = VideoOutputMode.GPU_NEXT,
     val volume: Int = 100,
     val playbackSpeed: Float = 1.0f,
     val audioTracks: List<TrackInfo> = emptyList(),
